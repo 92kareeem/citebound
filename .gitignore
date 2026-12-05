@@ -26,6 +26,8 @@ dist/
 .DS_Store
 Thumbs.db
 infra/API_KEYS.txt
+# hashed operator keys (API_KEYS_FILE): not secret, but deployment-specific
+api_keys.json
 models/onnx/
 
 # generated documentation artifact (rebuild locally, not source)

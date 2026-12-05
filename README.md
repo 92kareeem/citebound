@@ -303,7 +303,10 @@ Every document has a tenant, the roles it is shared with, and a classification
 scoring: FAISS receives an ID selector, so forbidden rows are never ranked.
 Anything not visible is a 404, never a 403. The API ships five demo identities
 (`demo-local`, `finance-local`, `contractor-local`, `admin-local`,
-`globex-local`) for trying this from the browser.
+`globex-local`) for trying this from the browser. Their keys are public, so
+before anyone else can reach the API, set `API_KEYS_FILE` to a file of hashed
+keys (`python -m app.guardrails.auth new-key --user-id alice --tenant-id acme`
+creates one); the demo keys then stop working.
 
 </details>
 

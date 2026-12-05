@@ -2,7 +2,7 @@
 
 Every test that builds the app gets a private INDEX_DIR, local storage, no
 provider key (so nothing can reach a real LLM even if a developer's .env has
-one), an empty answer cache and a fresh trace store.
+one), the demo identities, an empty answer cache and a fresh trace store.
 """
 
 from __future__ import annotations
@@ -23,6 +23,9 @@ def offline_env(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]
     monkeypatch.setenv("INDEX_REFRESH_SECONDS", "0")
     monkeypatch.setenv("GROQ_API_KEY", "")
     monkeypatch.setenv("REGRESSIONS_PATH", str(tmp_path / "regressions.json"))
+    # The suites authenticate with the demo identities; a developer's own
+    # API_KEYS_FILE must not replace them.
+    monkeypatch.setenv("API_KEYS_FILE", "")
     get_settings.cache_clear()
 
     from app.learning import casebook
