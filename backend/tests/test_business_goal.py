@@ -33,7 +33,6 @@ OWNER_B = "user-bob"
 def _isolated_env(tmp_path, monkeypatch):
     """Every test gets a private index + registry so ordering cannot matter."""
     monkeypatch.setenv("INDEX_DIR", str(tmp_path / "index"))
-    monkeypatch.setenv("LOCAL_MODE", "true")
     get_settings.cache_clear()
     retriever.reset_cache()
     yield

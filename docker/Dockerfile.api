@@ -1,5 +1,4 @@
-# Citebound API for docker compose and any container host (not Lambda — see
-# Dockerfile.lambda). Same dependency set as the Lambda image: no torch, the
+# Citebound API for docker compose and any container host. No torch: the
 # quantized ONNX MiniLM produces the same vectors in ~60 MB instead of ~1.5 GB.
 #
 # On first start the entrypoint indexes ./corpus into the data volume, so a
@@ -14,7 +13,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY docker/requirements-lambda.txt /tmp/requirements.txt
+COPY docker/requirements-api.txt /tmp/requirements.txt
 # The grounding gate is the in-repo citebound package, installed from
 # source so the image always runs the gate the commit ships, not a PyPI release.
 COPY packages/citebound /tmp/citebound
@@ -49,7 +48,6 @@ RUN sed -i 's/\r$//' /usr/local/bin/citebound-entrypoint \
 
 ENV EMBED_BACKEND=onnx \
     ONNX_MODEL_DIR=/opt/onnx \
-    STORAGE_BACKEND=local \
     INDEX_DIR=/data/index \
     REGRESSIONS_PATH=/app/evals/regressions.json \
     PYTHONPATH=/app

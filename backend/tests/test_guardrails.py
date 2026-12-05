@@ -1,13 +1,13 @@
-"""Guardrail tests: injection heuristics, PII scrub, and moto-backed quotas."""
+"""Guardrail tests: injection heuristics, PII scrub, and quotas."""
 
-import boto3
+import threading
+
 import pytest
 from app.config import get_settings
 from app.documents import registry
 from app.guardrails import injection, pii, quota
 from app.models.schemas import DocumentRecord, DocumentStatus
 from fastapi import HTTPException
-from moto import mock_aws
 
 # ------------------------------------------------------------ injection
 
@@ -49,49 +49,89 @@ def test_pii_leaves_normal_text() -> None:
     assert pii.scrub(text) == text
 
 
-# ------------------------------------------------------------ quota (moto)
+# ------------------------------------------------------------ query quota
 
 
 @pytest.fixture()
-def aws_quota_table(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("LOCAL_MODE", "false")
-    get_settings.cache_clear()
-    with mock_aws():
-        settings = get_settings()
-        ddb = boto3.resource("dynamodb", region_name=settings.aws_region)
-        ddb.create_table(
-            TableName=settings.ddb_table_quotas,
-            KeySchema=[{"AttributeName": "quota_key", "KeyType": "HASH"}],
-            AttributeDefinitions=[{"AttributeName": "quota_key", "AttributeType": "S"}],
-            BillingMode="PAY_PER_REQUEST",
-        )
-        yield
-    get_settings.cache_clear()
+def fresh_quota():
+    quota.reset()
+    yield
+    quota.reset()
 
 
-def test_quota_allows_up_to_limit_then_429(aws_quota_table: None) -> None:
+def test_quota_allows_up_to_limit_then_429(fresh_quota: None) -> None:
     user = {"user_id": "demo", "is_admin": False, "daily_query_limit": 3}
     for _ in range(3):
         quota.check_quota(user)  # 3 allowed
     with pytest.raises(HTTPException) as exc:
-        quota.check_quota(user)  # 4th blocked atomically
+        quota.check_quota(user)  # 4th refused
     assert exc.value.status_code == 429
     assert "Retry-After" in (exc.value.headers or {})
 
 
-def test_quota_admin_bypass(aws_quota_table: None) -> None:
+def test_quota_admin_bypass(fresh_quota: None) -> None:
     admin = {"user_id": "admin", "is_admin": True, "daily_query_limit": 1}
     for _ in range(10):
         quota.check_quota(admin)  # never raises
 
 
-def test_quota_is_per_user(aws_quota_table: None) -> None:
+def test_quota_is_per_user(fresh_quota: None) -> None:
     a = {"user_id": "alice", "is_admin": False, "daily_query_limit": 1}
     b = {"user_id": "bob", "is_admin": False, "daily_query_limit": 1}
     quota.check_quota(a)
     quota.check_quota(b)  # separate counter, still allowed
     with pytest.raises(HTTPException):
         quota.check_quota(a)
+
+
+def test_a_refused_request_is_not_counted(fresh_quota: None) -> None:
+    """A client retrying against a 429 must not push its count further past
+    the limit: refusals are free, only admitted requests count."""
+    user = {"user_id": "demo", "is_admin": False, "daily_query_limit": 1}
+    quota.check_quota(user)
+    for _ in range(5):
+        with pytest.raises(HTTPException):
+            quota.check_quota(user)
+    assert quota._counts["demo"] == 1
+
+
+def test_concurrent_requests_never_exceed_the_limit(fresh_quota: None) -> None:
+    """The check and the increment are one step, so many simultaneous
+    requests cannot all pass on the same stale count."""
+    limit = 25
+    user = {"user_id": "demo", "is_admin": False, "daily_query_limit": limit}
+    admitted: list[bool] = []
+    record = threading.Lock()
+    start = threading.Barrier(100)
+
+    def call() -> None:
+        start.wait()
+        try:
+            quota.check_quota(user)
+            ok = True
+        except HTTPException:
+            ok = False
+        with record:
+            admitted.append(ok)
+
+    threads = [threading.Thread(target=call) for _ in range(100)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=5)
+    assert admitted.count(True) == limit
+
+
+def test_counters_reset_on_a_new_utc_day(
+    fresh_quota: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = {"user_id": "demo", "is_admin": False, "daily_query_limit": 1}
+    monkeypatch.setattr(quota, "_today", lambda: "2026-01-01")
+    quota.check_quota(user)
+    with pytest.raises(HTTPException):
+        quota.check_quota(user)
+    monkeypatch.setattr(quota, "_today", lambda: "2026-01-02")
+    quota.check_quota(user)  # a new day, a new allowance
 
 
 # ------------------------------------------- upload capacity (derived quota)
@@ -101,7 +141,6 @@ def test_quota_is_per_user(aws_quota_table: None) -> None:
 def local_registry(tmp_path, monkeypatch: pytest.MonkeyPatch):
     """Upload usage is derived from the registry, so these tests seed documents
     rather than poking a counter."""
-    monkeypatch.setenv("LOCAL_MODE", "true")
     monkeypatch.setenv("INDEX_DIR", str(tmp_path))
     get_settings.cache_clear()
     yield

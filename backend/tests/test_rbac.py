@@ -135,7 +135,6 @@ def test_bm25_never_ranks_an_excluded_row() -> None:
 @pytest.fixture()
 def client(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setenv("INDEX_DIR", str(tmp_path))
-    monkeypatch.setenv("LOCAL_MODE", "true")
     monkeypatch.setenv("INDEX_REFRESH_SECONDS", "0")
     get_settings.cache_clear()
     from app.main import create_app

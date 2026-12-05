@@ -50,9 +50,9 @@ def submit_feedback(
     notice, and a correction attached to it is exactly the test that stops
     the system refusing that question again.
 
-    Traces expire after 30 days, and in local mode live only in memory, so
-    rating an answer from before a restart returns 404. Both are the right
-    behaviour: a verdict must be tied to a trace this system can still show.
+    Only the most recent traces are kept, so rating an answer whose trace
+    has aged out returns 404. That is the right behaviour: a verdict must be
+    tied to a trace this system can still show.
     """
     owner_id = str(user["user_id"])
     trace = get_trace(req.trace_id)

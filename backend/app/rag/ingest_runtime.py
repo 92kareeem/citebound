@@ -11,12 +11,10 @@ base version was superseded rebuilds against the new head instead of
 overwriting it — the previous read-modify-write could silently drop a
 concurrently-uploaded document.
 
-Note on the previous background-thread design: `threading.Thread(daemon=True)`
-is not a durable job system. On Lambda the runtime is frozen the moment the
-handler returns, so a "queued" ingestion could simply never run and the
-document would sit in PROCESSING forever. Ingestion here is synchronous and
-transactional against the registry; the durable-queue design for AWS is
-described in infra/aws_setup.md.
+Ingestion is synchronous and transactional against the registry rather than a
+background thread: a "queued" job with no durable queue behind it can be lost
+if the process restarts mid-flight, and the document would sit in PROCESSING
+forever.
 """
 
 from __future__ import annotations
@@ -31,7 +29,7 @@ from app.models.schemas import Chunk, ClassificationLevel, DocumentErrorCode, Do
 from app.observability.logging import get_logger
 from app.rag import bm25_store, embeddings, index_store
 from app.rag.chunking import chunk_file
-from app.rag.index_lock import IndexLockTimeout, index_publication_lock
+from app.rag.index_lock import index_publication_lock
 from app.rag.pdf import PdfExtractionError
 
 _MAX_PUBLISH_ATTEMPTS = 3
@@ -43,12 +41,7 @@ _EMBED_DIM = 384
 
 
 def _index_root() -> Path:
-    settings = get_settings()
-    if settings.use_s3_index:
-        dest = Path("/tmp/index")
-        index_store.load_current_from_s3(dest)
-        return dest
-    return Path(settings.index_dir)
+    return Path(get_settings().index_dir)
 
 
 def _load_current_chunks(root: Path) -> tuple[list[Chunk], np.ndarray, str | None]:
@@ -86,9 +79,6 @@ def _rebuild_and_publish(root: Path, doc_id: str, new_chunks: list[Chunk]) -> tu
             # concurrent uploads — correct for a single-writer index, and far
             # cheaper than losing a user's document.
             #
-            # This is now a DISTRIBUTED lock (rag/index_lock.py). The previous
-            # threading.RLock protected one process only, so two Lambda
-            # instances publishing at once could still drop a document.
             with index_publication_lock():
                 existing_chunks, existing_vecs, base_version = _load_current_chunks(root)
 
@@ -121,12 +111,10 @@ def _rebuild_and_publish(root: Path, doc_id: str, new_chunks: list[Chunk]) -> tu
                     root=root,
                 )
 
-            if get_settings().use_s3_index:
-                index_store.sync_version_to_s3(version, root)
             index_store.prune_old_versions(root=root)
             return len(new_chunks), version
         except index_store.ConcurrentUpdateError:
-            # Another PROCESS (or Lambda instance) published first; rebuild on
+            # Another writer published first; rebuild on
             # the new head rather than clobbering it.
             if attempt == _MAX_PUBLISH_ATTEMPTS - 1:
                 raise
@@ -210,7 +198,7 @@ def ingest_document(
 
     except PdfExtractionError:
         raise
-    except (index_store.ConcurrentUpdateError, IndexLockTimeout) as exc:
+    except index_store.ConcurrentUpdateError as exc:
         # The dead-letter state. The document is fine; the index was contended
         # past every retry. Recorded with a retryable code so the owner sees a
         # Retry button rather than a generic failure, and logged as a distinct

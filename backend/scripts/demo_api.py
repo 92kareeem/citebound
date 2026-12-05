@@ -1,4 +1,4 @@
-"""P3 verification: exercise the real FastAPI app end-to-end (local_mode).
+"""P3 verification: exercise the real FastAPI app end-to-end.
 
 Uses TestClient (in-process, no server needed). The /v1/query call is a REAL
 run: guardrail chain -> agent graph -> live Groq -> grounding -> trace store.

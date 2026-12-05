@@ -9,9 +9,8 @@ Usage (from repo root, venv python):
     python evals/promote.py lock R004                 # pending -> enforced
     python evals/promote.py retire R002 --reason "Refund window changed to 60 days."
 
-Reads the casebook the server writes: in local mode ./index/cases.json (set
-INDEX_DIR to point elsewhere), in AWS mode the documents table, scoped to
---owner.
+Reads the casebook the server writes, ./index/cases.json (set INDEX_DIR to
+point elsewhere), scoped to --owner.
 
 This is deliberately a person's tool, not a background job. Every
 regression it writes becomes something CI holds the system to forever, and
@@ -67,8 +66,8 @@ def _find_case(owner: str, case_id: str) -> Case:
         if c.case_id == case_id:
             return c
     raise ratchet.PromotionError(
-        f"no case {case_id} for owner '{owner}'. Run `list` to see what exists; in AWS "
-        "mode check --owner, since cases are scoped per owner."
+        f"no case {case_id} for owner '{owner}'. Run `list` to see what exists, and "
+        "check --owner, since cases are scoped per owner."
     )
 
 

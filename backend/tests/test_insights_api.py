@@ -26,7 +26,6 @@ DEMO = {"x-api-key": "demo-local"}
 @pytest.fixture()
 def client(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setenv("INDEX_DIR", str(tmp_path))
-    monkeypatch.setenv("LOCAL_MODE", "true")
     get_settings.cache_clear()
 
     from app.agents import retriever

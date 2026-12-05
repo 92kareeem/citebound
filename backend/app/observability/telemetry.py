@@ -40,7 +40,7 @@ def _parse(ts: str) -> datetime | None:
 
 
 def _num(v: Any, default: float = 0.0) -> float:
-    """DynamoDB returns Decimals and the trace writer stores floats as strings."""
+    """Coerce a stored figure to float, tolerating strings and absent values."""
     try:
         return float(v)
     except (TypeError, ValueError):

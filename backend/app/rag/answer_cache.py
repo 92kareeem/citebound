@@ -24,9 +24,9 @@ should be re-tested once someone uploads the missing document) and anything
 asked with conversation history (a follow-up means something different in a
 different conversation).
 
-Process-local by design. On Lambda each warm container has its own cache;
-a shared cache would need ElastiCache, which is not free tier, and the hit
-rate of a per-container cache is reported honestly in the telemetry tab.
+Process-local by design: a shared cache would need an external store this
+project does not run, and the hit rate of a per-process cache is reported
+honestly in the telemetry tab.
 """
 
 from __future__ import annotations

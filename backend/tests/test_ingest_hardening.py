@@ -2,9 +2,9 @@
 
 Replaces the previous test of submit_ingest_job()/get_job_status(), which
 covered an in-process daemon-thread "job system". That design was removed
-rather than tested further: on Lambda the runtime freezes when the handler
-returns, so a queued job could simply never run and the document would sit in
-PROCESSING forever. What matters now is that ingestion is transactional
+rather than tested further: a queued job with no durable queue behind it is
+lost if the process restarts, and the document would sit in PROCESSING
+forever. What matters now is that ingestion is transactional
 against the registry — every path ends in a terminal, inspectable state.
 """
 

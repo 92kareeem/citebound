@@ -374,7 +374,6 @@ def test_a_pending_item_that_now_passes_is_ready_to_lock() -> None:
 def cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     """promote.py over a real local casebook and a scratch suite file."""
     monkeypatch.setenv("INDEX_DIR", str(tmp_path))
-    monkeypatch.setenv("LOCAL_MODE", "true")
     get_settings.cache_clear()
     casebook.reset_local()
 

@@ -1,8 +1,8 @@
 # Citebound web UI: a static Vite build served by nginx.
 #
 # VITE_* values are baked in at build time. The default key is the local
-# fixture "demo-local", which only exists when the API runs with
-# STORAGE_BACKEND=local — it grants nothing against a deployed API.
+# fixture "demo-local": a demo identity with a daily query quota, never an
+# admin.
 
 FROM node:20-alpine AS build
 WORKDIR /web

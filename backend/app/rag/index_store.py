@@ -4,10 +4,10 @@ Role in architecture: the previous layout wrote faiss.index, chunks.jsonl and
 bm25.pkl in place, one file at a time, into a single directory. Two problems
 followed from that, both of which lose user data:
 
-  1. Torn publication. A reader (or an S3 sync) could observe a NEW
-     faiss.index next to an OLD chunks.jsonl. Row i of the index then names
-     the wrong chunk, so retrieval returns confidently mismatched text — and
-     because the row/line contract is positional, nothing detects it.
+  1. Torn publication. A reader could observe a NEW faiss.index next to an
+     OLD chunks.jsonl. Row i of the index then names the wrong chunk, so
+     retrieval returns confidently mismatched text — and because the
+     row/line contract is positional, nothing detects it.
 
   2. Lost updates. Ingestion was read-modify-write with no concurrency
      control. Two uploads that both read version N each write their own N+1,
@@ -46,8 +46,6 @@ CHUNKS_FILE = "chunks.jsonl"
 BM25_FILE = "bm25.pkl"
 MANIFEST_FILE = "manifest.json"
 POINTER_FILE = "current.json"
-
-ARTIFACTS = (INDEX_FILE, CHUNKS_FILE, BM25_FILE, MANIFEST_FILE)
 
 
 class ConcurrentUpdateError(RuntimeError):
@@ -136,43 +134,23 @@ def read_pointer(root: Path | None = None) -> str | None:
 
 
 def read_published_version() -> str | None:
-    """The published version according to the authoritative pointer — one small
-    read, no artifacts downloaded.
+    """The published version according to the authoritative pointer.
 
     Exists so a warm reader can ask "has anything been published since I
-    loaded?" without paying to fetch an index it may not need. In AWS mode
-    that is a single GetObject on a ~30-byte key; the alternative, calling
-    load_current_from_s3(), downloads the whole index just to learn its name.
-
-    Returns None when nothing is published, and also when the check itself
-    fails: a reader that cannot reach the pointer should keep serving the
-    index it already has rather than fail the query. Staleness is recoverable;
-    a 503 on every request because S3 blipped is not.
+    loaded?" without re-reading the whole index. `read_pointer` already fails
+    closed to None rather than raising, so staleness is recoverable rather
+    than a failed request.
     """
-    settings = get_settings()
-    if not settings.use_s3_index:
-        return read_pointer()
-    try:
-        import boto3
-
-        s3 = boto3.client("s3", region_name=settings.aws_region)
-        body = s3.get_object(
-            Bucket=settings.s3_bucket_docs, Key=f"index/{POINTER_FILE}"
-        )["Body"].read()
-        version: str = json.loads(body.decode())["version"]
-        return version
-    except Exception:  # noqa: BLE001 — see docstring: never fail a read on this
-        return None
+    return read_pointer()
 
 
 def _write_pointer(root: Path, version: str, *, expected: str | None) -> None:
     """Compare-and-set the current-version pointer.
 
-    The check-then-write below is not atomic against another OS process, which
-    is why AWS mode additionally serializes publication through a DynamoDB
-    conditional update (see rag/index_lock.py). Within one process it
-    is guarded by the caller's lock. The re-read here still catches the common
-    case cheaply and keeps local development honest.
+    The check-then-write below is not atomic against another OS process;
+    within one process it is guarded by the caller's lock
+    (rag/index_lock.py). The re-read here still catches the common case
+    cheaply and keeps the contract honest even without the lock.
     """
     root.mkdir(parents=True, exist_ok=True)
     actual = read_pointer(root)
@@ -298,55 +276,3 @@ def prune_old_versions(keep: int = 3, root: Path | None = None) -> list[str]:
     for version in doomed:
         shutil.rmtree(_version_dir(root, version), ignore_errors=True)
     return doomed
-
-
-# ---------------------------------------------------------------- S3 sync
-
-
-def sync_version_to_s3(version: str, root: Path | None = None) -> None:
-    """Upload one immutable version, then move the remote pointer last.
-
-    Ordering matters for the same reason as locally: the pointer is only
-    updated once every artifact of that version is durable in S3, so a Lambda
-    cold-starting mid-sync reads a complete older version rather than a torn
-    newer one.
-    """
-    import boto3
-
-    settings = get_settings()
-    root = root or _root()
-    s3 = boto3.client("s3", region_name=settings.aws_region)
-    vdir = _version_dir(root, version)
-
-    for name in ARTIFACTS:
-        s3.upload_file(str(vdir / name), settings.s3_bucket_docs, f"index/{version}/{name}")
-    s3.put_object(
-        Bucket=settings.s3_bucket_docs,
-        Key=f"index/{POINTER_FILE}",
-        Body=json.dumps({"version": version}).encode(),
-        ContentType="application/json",
-    )
-
-
-def load_current_from_s3(dest_root: Path) -> str:
-    """Download the currently published version (Lambda: dest under /tmp)."""
-    import boto3
-
-    settings = get_settings()
-    s3 = boto3.client("s3", region_name=settings.aws_region)
-
-    pointer = json.loads(
-        s3.get_object(Bucket=settings.s3_bucket_docs, Key=f"index/{POINTER_FILE}")["Body"]
-        .read()
-        .decode()
-    )
-    version: str = pointer["version"]
-
-    vdir = _version_dir(dest_root, version)
-    vdir.mkdir(parents=True, exist_ok=True)
-    for name in ARTIFACTS:
-        s3.download_file(
-            settings.s3_bucket_docs, f"index/{version}/{name}", str(vdir / name)
-        )
-    (dest_root / POINTER_FILE).write_text(json.dumps({"version": version}), encoding="utf-8")
-    return version

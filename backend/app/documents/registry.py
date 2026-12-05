@@ -8,13 +8,9 @@ particular was unrepresentable, so document-scoped queries could not be
 authorized. The registry is now the single source of truth for identity and
 lifecycle; the index is a derived artifact.
 
-Two backends, one interface:
-  * local_mode  -> a JSON file written atomically (os.replace) under index_dir
-  * AWS         -> DynamoDB, PK=USER#<owner_id> SK=DOC#<document_id>
-
-The DynamoDB key layout answers the two access patterns we actually have
-("list this user's documents" = query by PK; "fetch this one document" = get
-by PK+SK) without a scan or a secondary index.
+Stored as a JSON file written atomically (os.replace) under index_dir, guarded
+by an in-process lock so concurrent request threads never race a
+read-modify-write against it.
 """
 
 from __future__ import annotations
@@ -32,9 +28,8 @@ from app.models.schemas import AccessContext, DocumentErrorCode, DocumentRecord,
 
 _LOCAL_FILE = "documents.json"
 
-# Guards the local JSON file against concurrent read-modify-write from
-# multiple request threads in the same process. AWS mode does not use this —
-# DynamoDB item writes are atomic per item.
+# Guards the registry file against concurrent read-modify-write from multiple
+# request threads in the same process.
 _local_lock = threading.RLock()
 
 
@@ -65,8 +60,8 @@ def _age_seconds(created_at: str) -> float:
 def _expire_if_abandoned(record: DocumentRecord) -> DocumentRecord:
     """Report a long-dead UPLOADING record as FAILED.
 
-    A document is registered as UPLOADING *before* its presigned URL is issued,
-    so an upload the user abandons leaves a row that never advances. Those rows
+    A document registered as UPLOADING before its bytes are durably stored
+    leaves a row that never advances if the upload is abandoned. Those rows
     were previously immortal: they sat in the sidebar forever and — because the
     upload quota counted them — eventually locked the user out of uploading at
     all.
@@ -119,22 +114,6 @@ def _local_write_all(data: dict[str, dict[str, Any]]) -> None:
     os.replace(tmp, path)
 
 
-# ---------------------------------------------------------------- dynamo backend
-
-
-def _table() -> Any:
-    import boto3
-
-    settings = get_settings()
-    return boto3.resource("dynamodb", region_name=settings.aws_region).Table(
-        settings.ddb_table_documents
-    )
-
-
-def _ddb_keys(owner_id: str, document_id: str) -> dict[str, str]:
-    return {"pk": f"USER#{owner_id}", "sk": f"DOC#{document_id}"}
-
-
 # ---------------------------------------------------------------- public API
 
 
@@ -144,10 +123,10 @@ class InvalidTransition(RuntimeError):
 
 
 # The document lifecycle as an explicit state machine. Every write through
-# update_status() is checked against it, and in DynamoDB the check is a
-# conditional write on the status the writer read, so two concurrent writers
-# (an index job and a delete, say) cannot both win. DELETED is terminal: a
-# tombstoned document can never be resurrected by a late ingestion finishing.
+# update_status() is checked against it, as a compare-and-set on the status
+# the writer read, so two concurrent writers (an index job and a delete, say)
+# cannot both win. DELETED is terminal: a tombstoned document can never be
+# resurrected by a late ingestion finishing.
 _TRANSITIONS: dict[DocumentStatus, frozenset[DocumentStatus]] = {
     DocumentStatus.UPLOADING: frozenset({
         DocumentStatus.UPLOADED, DocumentStatus.PROCESSING,
@@ -177,41 +156,19 @@ def put(record: DocumentRecord, *, expected_status: DocumentStatus | None = None
     """Create or overwrite a document record.
 
     With expected_status, the write succeeds only if the stored record still
-    has that status — a compare-and-set, atomic at DynamoDB and under the
-    process lock locally. Raises InvalidTransition when it lost the race.
+    has that status — a compare-and-set under the process lock. Raises
+    InvalidTransition when it lost the race.
     """
-    if get_settings().local_mode:
-        with _local_lock:
-            data = _local_read_all()
-            if expected_status is not None:
-                stored = data.get(record.document_id, {}).get("status")
-                if stored != expected_status.value:
-                    raise InvalidTransition(
-                        f"{record.document_id}: expected {expected_status.value}, found {stored}"
-                    )
-            data[record.document_id] = record.model_dump(mode="json")
-            _local_write_all(data)
-        return record
-
-    item = {**_ddb_keys(record.owner_id, record.document_id), **record.model_dump(mode="json")}
-    if expected_status is None:
-        _table().put_item(Item=item)
-        return record
-    from botocore.exceptions import ClientError
-
-    try:
-        _table().put_item(
-            Item=item,
-            ConditionExpression="#s = :expected",
-            ExpressionAttributeNames={"#s": "status"},
-            ExpressionAttributeValues={":expected": expected_status.value},
-        )
-    except ClientError as exc:
-        if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
-            raise InvalidTransition(
-                f"{record.document_id}: status changed concurrently"
-            ) from exc
-        raise
+    with _local_lock:
+        data = _local_read_all()
+        if expected_status is not None:
+            stored = data.get(record.document_id, {}).get("status")
+            if stored != expected_status.value:
+                raise InvalidTransition(
+                    f"{record.document_id}: expected {expected_status.value}, found {stored}"
+                )
+        data[record.document_id] = record.model_dump(mode="json")
+        _local_write_all(data)
     return record
 
 
@@ -221,22 +178,11 @@ def get(document_id: str, *, owner_id: str | None = None) -> DocumentRecord | No
     not exist", which is the correct behavior for an authorization boundary
     (it leaks no information about other tenants' document ids).
     """
-    if get_settings().local_mode:
-        with _local_lock:
-            raw = _local_read_all().get(document_id)
-        if raw is None:
-            return None
-        record = DocumentRecord(**raw)
-    else:
-        if owner_id is None:
-            # DynamoDB needs the full key; a global lookup would require a GSI
-            # we deliberately do not maintain. Every real caller knows the owner.
-            raise ValueError("owner_id is required to fetch a document in AWS mode")
-        resp = _table().get_item(Key=_ddb_keys(owner_id, document_id))
-        item = resp.get("Item")
-        if item is None:
-            return None
-        record = DocumentRecord(**{k: v for k, v in item.items() if k not in ("pk", "sk")})
+    with _local_lock:
+        raw = _local_read_all().get(document_id)
+    if raw is None:
+        return None
+    record = DocumentRecord(**raw)
 
     if owner_id is not None and record.owner_id != owner_id:
         return None
@@ -245,20 +191,10 @@ def get(document_id: str, *, owner_id: str | None = None) -> DocumentRecord | No
 
 def list_for_owner(owner_id: str) -> list[DocumentRecord]:
     """All non-deleted documents belonging to one user, newest first."""
-    if get_settings().local_mode:
-        with _local_lock:
-            raw = _local_read_all()
-        records = [DocumentRecord(**v) for v in raw.values()]
-        records = [r for r in records if r.owner_id == owner_id]
-    else:
-        from boto3.dynamodb.conditions import Key
-
-        resp = _table().query(KeyConditionExpression=Key("pk").eq(f"USER#{owner_id}"))
-        records = [
-            DocumentRecord(**{k: v for k, v in item.items() if k not in ("pk", "sk")})
-            for item in resp.get("Items", [])
-        ]
-
+    with _local_lock:
+        raw = _local_read_all()
+    records = [DocumentRecord(**v) for v in raw.values()]
+    records = [r for r in records if r.owner_id == owner_id]
     records = [_expire_if_abandoned(r) for r in records if r.status != DocumentStatus.DELETED]
     return sorted(records, key=lambda r: r.created_at, reverse=True)
 
@@ -266,27 +202,16 @@ def list_for_owner(owner_id: str) -> list[DocumentRecord]:
 def list_for_tenant(tenant_id: str) -> list[DocumentRecord]:
     """Every non-deleted document in one tenant, newest first.
 
-    Local mode filters the registry file. AWS mode is a filtered Scan: the
-    table is keyed by owner for the two hot paths (list mine, fetch mine), and
-    a tenant-wide listing is an admin-and-sharing path that runs rarely over a
-    table sized in the hundreds. A GSI would be the right call at volume and
-    is deliberately not provisioned on the free tier until that volume exists.
+    A full scan of the registry file, filtered by tenant: an admin-and-sharing
+    path that runs rarely, over a registry sized in the hundreds. An index by
+    tenant would be the right call at a volume this project does not have.
     """
     if not tenant_id:
         return []
-    if get_settings().local_mode:
-        with _local_lock:
-            raw = _local_read_all()
-        records = [DocumentRecord(**v) for v in raw.values()]
-        records = [r for r in records if r.tenant_id == tenant_id]
-    else:
-        from boto3.dynamodb.conditions import Attr
-
-        resp = _table().scan(FilterExpression=Attr("tenant_id").eq(tenant_id))
-        records = [
-            DocumentRecord(**{k: v for k, v in item.items() if k not in ("pk", "sk")})
-            for item in resp.get("Items", [])
-        ]
+    with _local_lock:
+        raw = _local_read_all()
+    records = [DocumentRecord(**v) for v in raw.values()]
+    records = [r for r in records if r.tenant_id == tenant_id]
     records = [_expire_if_abandoned(r) for r in records if r.status != DocumentStatus.DELETED]
     return sorted(records, key=lambda r: r.created_at, reverse=True)
 
@@ -371,9 +296,7 @@ def mark_deleted(document_id: str, owner_id: str) -> DocumentRecord | None:
 
 
 def reset_local_registry() -> None:
-    """Test helper: drop the local registry file."""
-    if not get_settings().local_mode:
-        raise RuntimeError("reset_local_registry is local_mode only")
+    """Test helper: drop the registry file."""
     with _local_lock:
         path = _local_path()
         if path.exists():

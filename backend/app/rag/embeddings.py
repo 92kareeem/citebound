@@ -2,7 +2,7 @@
 
 Role in architecture: the only module that touches sentence-transformers.
 The model (~90 MB, 2-5 s load) is loaded once per process on FIRST use and
-cached in a module-level global — in Lambda, warm invocations reuse it for
+cached in a module-level global, so every later request reuses it for
 free; /healthz never pays for it.
 """
 
@@ -106,7 +106,7 @@ def _embed_onnx(texts: list[str], batch_size: int = 32) -> np.ndarray:
     """Mean-pooled, L2-normalized MiniLM embeddings via onnxruntime.
 
     Batched with padding so ingesting a whole document is fast enough to run
-    inside a single Lambda invocation. Reproduces sentence-transformers'
+    inside a single upload request. Reproduces sentence-transformers'
     pipeline exactly (mean pooling over the mask, then normalize) — verified
     by scripts/export_onnx.py.
     """
@@ -134,7 +134,7 @@ def embed_texts(texts: list[str]) -> np.ndarray:
     """Embed to L2-normalized float32 vectors (384-dim).
 
     Normalized so FAISS inner-product search == cosine similarity. Backend is
-    torch (laptop/ingestion) or onnx (Lambda) — identical output space.
+    torch (laptop/ingestion) or onnx (compose image) — identical output space.
     """
     if get_settings().embed_backend == "onnx":
         return _embed_onnx(texts)
@@ -175,7 +175,7 @@ def token_offsets(text: str) -> list[tuple[int, int]]:
 
     Injected into the chunker so chunk sizes match what the embedder actually
     sees. Dispatches on backend so the same chunker runs under torch (laptop
-    ingestion) and onnx (in-Lambda upload processing) — same WordPiece
+    ingestion) and onnx (upload processing in the API) — same WordPiece
     tokenizer, so offsets are identical either way.
     """
     if get_settings().embed_backend == "onnx":

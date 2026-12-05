@@ -81,7 +81,7 @@ def reset_cache() -> None:
     """Drop the cached index so the next query reloads it.
 
     Called after an upload merges a new document — otherwise a warm process
-    would keep serving the pre-upload index until its next cold start. Kept as
+    would keep serving the pre-upload index until it restarted. Kept as
     a thin alias so callers outside rag/ do not need to know where the
     snapshot lives.
     """

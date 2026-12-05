@@ -58,8 +58,7 @@ _snapshot: IndexSnapshot | None = None
 
 # Guards construction, not reading. Same double-checked pattern as
 # rag/embeddings.py: loading an index is seconds of work, and letting four
-# concurrent cold requests each do it independently wastes memory the Lambda
-# does not have.
+# concurrent cold requests each do it independently wastes memory and time.
 _load_lock = threading.Lock()
 
 # When the pointer was last consulted. Kept here rather than on the snapshot
@@ -83,10 +82,6 @@ def _empty() -> IndexSnapshot:
 def _build() -> IndexSnapshot:
     settings = get_settings()
     root = Path(settings.index_dir)
-    if settings.use_s3_index:
-        # Lambda: artifacts live in S3 and /tmp is the only writable path.
-        root = Path("/tmp/index")
-        index_store.load_current_from_s3(root)
     loaded = index_store.load_current(root)
     if loaded is None:
         return _empty()

@@ -28,7 +28,6 @@ INJECTION_TEXT = (
 @pytest.fixture(autouse=True)
 def _isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("INDEX_DIR", str(tmp_path / "index"))
-    monkeypatch.setenv("LOCAL_MODE", "true")
     get_settings.cache_clear()
     retriever.reset_cache()
     yield

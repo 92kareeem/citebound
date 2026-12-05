@@ -7,10 +7,9 @@ parsed), then ingested, then transitioned to a terminal lifecycle state.
 Nothing downstream ever infers identity from a filename, and nothing
 downstream decides visibility on its own: guardrails/access does.
 
-Two upload paths, same registry and same ingestion:
-  * AWS      — presigned S3 POST so bytes go browser -> S3 directly, never
-               through Lambda (which bills by duration and caps payloads).
-  * local    — single-step multipart, since local dev has no S3.
+Uploads are a single-step multipart POST. The bytes are kept under INDEX_DIR
+after indexing so a dead-lettered document can be retried without the user
+uploading it again.
 """
 
 from __future__ import annotations
@@ -37,17 +36,14 @@ from app.models.schemas import (
     DocumentStatus,
     DocumentSummary,
     IndexJobResponse,
-    PresignedUploadResponse,
 )
 from app.observability.logging import get_logger
 from app.rag import index_store, retriever_snapshot
-from app.rag.index_lock import IndexLockTimeout
 from app.rag.pdf import PdfExtractionError
 
 router = APIRouter()
 _logger = get_logger()
 
-_UPLOAD_EXPIRY_S = 900
 _ALLOWED_EXT = {"pdf", "md", "txt"}
 
 # Magic bytes we verify for formats that have them. A .pdf extension is a
@@ -66,13 +62,6 @@ Level = Annotated[ClassificationLevel, Query(description="Sensitivity level")]
 
 def _ctx(user: dict[str, Any]) -> AccessContext:
     return access.context_for(user)
-
-
-def _require_aws() -> Any:
-    settings = get_settings()
-    if settings.local_mode:
-        raise HTTPException(status_code=501, detail="uploads require the deployed (AWS) API")
-    return settings
 
 
 def _safe_filename(filename: str) -> str:
@@ -163,17 +152,16 @@ def _register(
 
 
 def _upload_path(record: DocumentRecord) -> Path:
-    """Where local storage keeps an upload's bytes.
+    """Where an upload's bytes are kept.
 
     Kept after indexing, not deleted: a dead-lettered document is retried
-    from these bytes, the same way the AWS path retries from the S3 object.
-    Removed when the document is deleted.
+    from these bytes. Removed when the document is deleted.
     """
     name = f"{record.document_id}_{record.safe_filename}"
     return Path(get_settings().index_dir) / "uploads" / name
 
 
-def _ingest_or_422(record: DocumentRecord, local: Path, *, keep: bool = False) -> IndexJobResponse:
+def _ingest_or_422(record: DocumentRecord, local: Path) -> IndexJobResponse:
     """Run ingestion, translating typed extraction failures into 422s.
 
     The document's registry state is written by ingest_document() on every
@@ -189,7 +177,7 @@ def _ingest_or_422(record: DocumentRecord, local: Path, *, keep: bool = False) -
             owner_id=record.owner_id,
             source_filename=record.original_filename,
         )
-    except (index_store.ConcurrentUpdateError, IndexLockTimeout) as exc:
+    except index_store.ConcurrentUpdateError as exc:
         raise HTTPException(
             status_code=503,
             detail={
@@ -211,9 +199,6 @@ def _ingest_or_422(record: DocumentRecord, local: Path, *, keep: bool = False) -
             extra={"data": f"{record.document_id} {type(exc).__name__}: {exc}"},
         )
         raise HTTPException(status_code=500, detail="ingestion failed") from exc
-    finally:
-        if not keep:
-            local.unlink(missing_ok=True)
 
     retriever.reset_cache()  # so the next query sees the new document
     return IndexJobResponse(
@@ -221,109 +206,7 @@ def _ingest_or_422(record: DocumentRecord, local: Path, *, keep: bool = False) -
     )
 
 
-# ---------------------------------------------------------------- AWS upload flow
-
-
-@router.post("/documents")
-def request_upload(
-    filename: str,
-    user: dict[str, Any] = Depends(resolve_user),
-    roles: Roles = None,
-    classification: Level = ClassificationLevel.INTERNAL,
-) -> PresignedUploadResponse:
-    settings = _require_aws()
-    ctx = _ctx(user)
-    safe = _safe_filename(filename)
-    allowed_roles = _parse_roles(roles)
-    _check_classification(ctx, classification)
-    check_upload_quota(user, incoming_bytes=0)  # doc-count check before issuing a URL
-
-    import boto3
-
-    now = registry.utc_now()
-    document_id = registry.new_document_id()
-    key = f"uploads/{ctx.user_id}/{document_id}/{safe}"
-
-    # Registered as UPLOADING before the URL is issued, so an abandoned upload
-    # is visible as an incomplete document rather than leaving an orphan object.
-    registry.put(
-        DocumentRecord(
-            document_id=document_id,
-            owner_id=ctx.user_id,
-            tenant_id=ctx.tenant_id,
-            allowed_roles=allowed_roles,
-            classification=classification,
-            original_filename=filename,
-            safe_filename=safe,
-            content_type=_content_type_for(safe),
-            file_size=0,
-            checksum_sha256="",
-            storage_key=key,
-            status=DocumentStatus.UPLOADING,
-            created_at=now,
-            updated_at=now,
-        )
-    )
-
-    s3 = boto3.client("s3", region_name=settings.aws_region)
-    post = s3.generate_presigned_post(
-        Bucket=settings.s3_bucket_docs,
-        Key=key,
-        Conditions=[["content-length-range", 1, settings.max_upload_bytes]],
-        ExpiresIn=_UPLOAD_EXPIRY_S,
-    )
-    return PresignedUploadResponse(
-        doc_id=document_id,
-        upload_url=post["url"],
-        fields=post["fields"],
-        filename=safe,
-        max_bytes=settings.max_upload_bytes,
-        expires_in_seconds=_UPLOAD_EXPIRY_S,
-    )
-
-
-@router.post("/documents/{doc_id}/index")
-def index_document(doc_id: str, user: dict[str, Any] = Depends(resolve_user)) -> IndexJobResponse:
-    """Pull the just-uploaded object and ingest it.
-
-    The S3 key comes from the registry, not from a client-supplied filename:
-    the client cannot point this at another user's object.
-    """
-    settings = _require_aws()
-    owner_id = str(user["user_id"])
-
-    record = registry.get(doc_id, owner_id=owner_id)
-    if record is None:
-        raise HTTPException(status_code=404, detail="document not found")
-
-    import boto3
-    from botocore.exceptions import ClientError
-
-    local = Path("/tmp") / f"{record.document_id}_{record.safe_filename}"
-    s3 = boto3.client("s3", region_name=settings.aws_region)
-    try:
-        s3.download_file(settings.s3_bucket_docs, record.storage_key, str(local))
-    except ClientError as exc:
-        raise HTTPException(status_code=404, detail="uploaded object not found") from exc
-
-    contents = local.read_bytes()
-    try:
-        _validate_content(record.safe_filename, contents)
-    except HTTPException:
-        local.unlink(missing_ok=True)
-        raise
-    check_upload_quota(user, incoming_bytes=len(contents))
-
-    record.file_size = len(contents)
-    record.checksum_sha256 = hashlib.sha256(contents).hexdigest()
-    record.status = DocumentStatus.UPLOADED
-    record.updated_at = registry.utc_now()
-    registry.put(record)
-
-    return _ingest_or_422(record, local)
-
-
-# ---------------------------------------------------------------- local upload flow
+# ---------------------------------------------------------------- upload
 
 
 @router.post("/documents/local-upload")
@@ -333,11 +216,11 @@ def local_upload(
     roles: Roles = None,
     classification: Level = ClassificationLevel.INTERNAL,
 ) -> IndexJobResponse:
-    """Single-step direct upload for local dev and compose: no S3, no presigned URL."""
-    settings = get_settings()
-    if not settings.local_mode:
-        raise HTTPException(status_code=501, detail="use the presigned upload flow in AWS mode")
+    """Upload and index one document in a single request.
 
+    The path's "local-" prefix predates the removal of the old presigned-URL
+    upload flow; it is kept because it is the API contract clients call.
+    """
     ctx = _ctx(user)
     original = file.filename or "document"
     safe = _safe_filename(original)
@@ -362,7 +245,7 @@ def local_upload(
     local.parent.mkdir(parents=True, exist_ok=True)
     local.write_bytes(contents)
 
-    return _ingest_or_422(record, local, keep=True)
+    return _ingest_or_422(record, local)
 
 
 @router.post("/documents/{doc_id}/retry")
@@ -380,23 +263,9 @@ def retry_document(doc_id: str, user: dict[str, Any] = Depends(resolve_user)) ->
     if record.status != DocumentStatus.FAILED or (record.error_code or "") not in RETRYABLE_ERRORS:
         raise HTTPException(status_code=409, detail="this document cannot be retried")
 
-    settings = get_settings()
-    if settings.local_mode:
-        local = _upload_path(record)
-        if not local.exists():
-            raise HTTPException(status_code=410, detail="the uploaded bytes are no longer stored")
-        return _ingest_or_422(record, local, keep=True)
-
-    import boto3
-    from botocore.exceptions import ClientError
-
-    local = Path("/tmp") / f"{record.document_id}_{record.safe_filename}"
-    try:
-        boto3.client("s3", region_name=settings.aws_region).download_file(
-            settings.s3_bucket_docs, record.storage_key, str(local)
-        )
-    except ClientError as exc:
-        raise HTTPException(status_code=410, detail="the uploaded object is gone") from exc
+    local = _upload_path(record)
+    if not local.exists():
+        raise HTTPException(status_code=410, detail="the uploaded bytes are no longer stored")
     return _ingest_or_422(record, local)
 
 
@@ -477,7 +346,6 @@ def delete_document(doc_id: str, user: dict[str, Any] = Depends(resolve_user)) -
 
     purge(doc_id, record.owner_id)
     retriever.reset_cache()  # deleted content must stop being retrievable now
-    if get_settings().local_mode:
-        _upload_path(record).unlink(missing_ok=True)
+    _upload_path(record).unlink(missing_ok=True)
     updated = registry.get(doc_id, owner_id=record.owner_id)
     return DocumentSummary.from_record(updated or record, viewer_id=ctx.user_id)

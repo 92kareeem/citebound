@@ -16,7 +16,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import boto3
 import pytest
 from app.config import get_settings
 from app.learning import casebook
@@ -28,7 +27,6 @@ from app.models.schemas import (
     RefusalReason,
 )
 from fastapi.testclient import TestClient
-from moto import mock_aws
 
 DEMO = {"x-api-key": "demo-local"}
 OTHER_TENANT = {"x-api-key": "admin-local"}
@@ -43,7 +41,6 @@ DAY = ASKED_AT[:10]
 @pytest.fixture()
 def store(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setenv("INDEX_DIR", str(tmp_path))
-    monkeypatch.setenv("LOCAL_MODE", "true")
     get_settings.cache_clear()
     casebook.reset_local()
     yield tmp_path
@@ -51,31 +48,8 @@ def store(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
 
 
 @pytest.fixture()
-def ddb(monkeypatch: pytest.MonkeyPatch) -> Any:
-    monkeypatch.setenv("LOCAL_MODE", "false")
-    get_settings.cache_clear()
-    with mock_aws():
-        settings = get_settings()
-        boto3.resource("dynamodb", region_name=settings.aws_region).create_table(
-            TableName=settings.ddb_table_documents,
-            KeySchema=[
-                {"AttributeName": "pk", "KeyType": "HASH"},
-                {"AttributeName": "sk", "KeyType": "RANGE"},
-            ],
-            AttributeDefinitions=[
-                {"AttributeName": "pk", "AttributeType": "S"},
-                {"AttributeName": "sk", "AttributeType": "S"},
-            ],
-            BillingMode="PAY_PER_REQUEST",
-        )
-        yield
-    get_settings.cache_clear()
-
-
-@pytest.fixture()
 def client(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setenv("INDEX_DIR", str(tmp_path))
-    monkeypatch.setenv("LOCAL_MODE", "true")
     get_settings.cache_clear()
 
     from app.agents import retriever
@@ -137,7 +111,7 @@ def _ask(client: Any, question: str, headers: dict[str, str] = DEMO) -> str:
     return str(body["trace_id"])
 
 
-# ------------------------------------------------------ casebook, local mode
+# ---------------------------------------------------------------- casebook
 
 
 def test_a_wrong_answer_opens_a_case_carrying_the_correction(store: Any) -> None:
@@ -233,30 +207,7 @@ def test_reported_answers_reach_the_owner_work_list(store: Any) -> None:
     assert (report.answers_rated, report.marked_helpful, report.marked_wrong) == (3, 1, 2)
 
 
-# ------------------------------------------------------------- DynamoDB path
-
-
-def test_dynamodb_records_a_verdict_once_atomically(ddb: Any) -> None:
-    """Two concurrent clicks on two Lambda instances must not both win. The
-    claim is a condition inside the same transaction as the case and the
-    counters, so the loser writes nothing at all."""
-    assert _record(FeedbackVerdict.INCORRECT, case=_case(correction="30 days")) is True
-    assert _record(FeedbackVerdict.HELPFUL) is False
-
-    [case] = casebook.list_for_owner("u")
-    assert case.correction == "30 days"
-    # The losing HELPFUL moved no counter: the transaction was all-or-nothing.
-    assert casebook.feedback_totals_for_owner("u", since_date=DAY) == (1, 0, 1)
-
-
-def test_dynamodb_a_helpful_verdict_opens_no_case(ddb: Any) -> None:
-    assert _record(FeedbackVerdict.HELPFUL) is True
-
-    assert casebook.list_for_owner("u") == []
-    assert casebook.feedback_totals_for_owner("u", since_date=DAY) == (1, 1, 0)
-
-
-def test_dynamodb_feedback_counters_share_a_row_with_answer_counters(ddb: Any) -> None:
+def test_feedback_counters_share_a_row_with_answer_counters(store: Any) -> None:
     """One read per report: the answer rate and the feedback counts come from
     the same daily row, so neither query can see a day the other missed."""
     casebook.bump_totals("u", CaseOutcome.ANSWERED)

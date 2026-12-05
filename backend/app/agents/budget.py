@@ -1,7 +1,7 @@
 """Shared hard-cap check, called at the entry of every graph node.
 
 Role in architecture: single source of truth for the three limits that turn
-a runaway agent loop into a controlled refusal instead of a stuck Lambda:
+a runaway agent loop into a controlled refusal instead of a hung request:
 attempt count, wall-clock deadline, and token budget. Also the one place a
 model call is priced, and the one place the model can be downgraded for cost.
 """

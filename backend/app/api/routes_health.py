@@ -25,7 +25,6 @@ def healthz() -> HealthResponse:
         status="ok",
         index_version=version,
         model_warm=embeddings._model is not None or embeddings._onnx is not None,
-        storage_backend=str(settings.storage_backend),
         llm_provider=settings.llm_provider,
         llm_configured=settings.llm_configured,
         demo_mode=settings.demo_mode,
