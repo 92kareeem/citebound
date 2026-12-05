@@ -769,10 +769,12 @@ trustworthy than one whose limits are discovered.
 8. **The index is rebuilt in full on each publish.** Correct and simple;
    O(corpus) per upload. Appropriate for a bounded corpus, not for 100k
    documents.
-9. **The browser holds an API key.** `VITE_API_KEY` is baked into the bundle
-   and extractable. Acceptable for local development and a quota-limited demo;
-   not acceptable as production authentication. There is one identity per key,
-   so there is no concept of a *person* — only of a tenant.
+9. **Authentication is API keys, not sign-in.** Without `API_KEYS_FILE` the
+   API accepts five demo identities whose keys are public; with it, only
+   keys whose sha256 is in that file, and the file can be edited without a
+   restart. Either way, the web UI's `VITE_API_KEY` is baked into the bundle
+   and extractable, so a UI served to others shares one identity. There is no
+   SSO: a key is a credential, not a person.
 10. **Deleting a document stops it being retrievable, but does not erase it
     from history.** The chunks leave the live index immediately; superseded
     index versions on disk still contain them until pruned.

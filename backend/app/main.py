@@ -20,11 +20,22 @@ from app.api import (
     routes_traces,
 )
 from app.config import get_settings
+from app.guardrails import auth
 from app.models.schemas import Problem
+from app.observability.logging import get_logger
+
+log = get_logger(__name__)
 
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    # A missing or invalid API_KEYS_FILE stops startup here, with a message
+    # naming the bad entry, rather than 503ing every request later.
+    if auth.configured_keys() is None:
+        log.warning(
+            "API keys: built-in demo identities with public keys. "
+            "Set API_KEYS_FILE before exposing this API to a network."
+        )
     app = FastAPI(title="Citebound", version=__version__)
     # The Vite dev server and the compose web container run on a different
     # origin than the API. Explicit origins only, never a wildcard.

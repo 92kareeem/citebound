@@ -119,6 +119,10 @@ class Settings(BaseSettings):
 
     # Where the regression suite lives, next to the repository.
     regressions_path: Path = Path("evals/regressions.json")
+    # Path to a JSON file of hashed API keys and their users (see
+    # app/guardrails/auth.py). Unset: the five built-in demo identities, whose
+    # keys are public. Set it before exposing the API to any network.
+    api_keys_file: str = ""
     # Extra browser origins allowed by CORS, comma separated. The Vite dev
     # server and the compose web container are always allowed.
     cors_origins: str = ""
