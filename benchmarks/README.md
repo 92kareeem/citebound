@@ -17,8 +17,8 @@ answers good enough to pass Citebound's real critic and grounding gate: it
 quotes the top retrieved passage verbatim with its citation tag. Nothing in
 Citebound is mocked; only the network hop to a model is replaced.
 
-Do not point this at AWS. At these rates the Lambda free tier (1M requests a
-month) lasts minutes, and new accounts are capped at 10 concurrent executions.
+Do not point this at a hosted deployment or a metered model endpoint: at
+these rates a free tier or a spending cap lasts minutes.
 
 ## Scenarios
 
@@ -40,10 +40,9 @@ month) lasts minutes, and new accounts are capped at 10 concurrent executions.
   that fails: more than 1% errors, or less than 90% of the offered rate
   delivered. That failing step is reported too: where it breaks is the result.
 - **One API process, 2 CPUs.** The API container is capped at 2 CPUs and runs
-  one uvicorn worker, so a result is per-instance capacity. Citebound scales
-  out by instance (Lambda runs one request per instance; containers scale
-  horizontally). Local mode keeps the cache and quota counters in process
-  memory, so it is deliberately not run with several workers.
+  one uvicorn worker, so a result is per-instance capacity. The answer cache,
+  quota counters and index lock live in process memory, so it is
+  deliberately not run with several workers.
 - **Admin key.** Ordinary users have a 50-question daily quota; the admin is
   exempt, so the quota does not cap the test.
 

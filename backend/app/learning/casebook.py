@@ -13,17 +13,7 @@ owner, the one person who could fix it, never hears about it. A knowledge-gap
 report turns those refusals into a ranked work list, which is the difference
 between a chatbot and a documentation product.
 
-Storage, and why it costs nothing:
-
-  * local_mode -> a JSON file beside the registry, written atomically
-  * AWS        -> the EXISTING documents table, pk="CASE#<owner>",
-                  sk="<created_at>#<case_id>"
-
-No new table, no GSI, no new IAM statement. The sort key is time-ordered, so
-"the last 30 days for this owner" is one Query with a key condition and no
-filter scan — the same access pattern the registry already relies on. The
-alternative, a dedicated table, would have been cleaner in isolation and is
-the right call at volume; at this scale it buys nothing and costs a resource.
+Storage: a JSON file beside the registry, written atomically.
 
 Writes are best-effort by design. A case is a byproduct of answering, and a
 user who asked a hard question should not ALSO lose their response because
@@ -36,7 +26,6 @@ import json
 import os
 import re
 import threading
-import time
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -56,9 +45,6 @@ from app.observability.logging import get_logger
 _LOCAL_FILE = "cases.json"
 _STATS_FILE = "case_stats.json"
 _CLAIMS_FILE = "feedback_claims.json"
-_PK_PREFIX = "CASE#"
-_STATS_PK_PREFIX = "STATS#"
-_CLAIM_PK_PREFIX = "FEEDBACK#"
 
 _local_lock = threading.RLock()
 _logger = get_logger()
@@ -201,15 +187,6 @@ def _local_write_all(rows: list[dict[str, Any]]) -> None:
     os.replace(tmp, path)  # a reader never observes a half-written file
 
 
-def _table() -> Any:
-    import boto3
-
-    settings = get_settings()
-    return boto3.resource("dynamodb", region_name=settings.aws_region).Table(
-        settings.ddb_table_documents
-    )
-
-
 def record(case: Case) -> None:
     """Persist one case. Never raises.
 
@@ -219,19 +196,10 @@ def record(case: Case) -> None:
     entire purpose is to make hard questions better over time.
     """
     try:
-        if get_settings().local_mode:
-            with _local_lock:
-                rows = _local_read_all()
-                rows.append(case.model_dump(mode="json"))
-                _local_write_all(rows)
-            return
-        item = case.model_dump(mode="json")
-        item["pk"] = f"{_PK_PREFIX}{case.owner_id}"
-        item["sk"] = f"{case.created_at}#{case.case_id}"
-        # Matches the traces table's retention. Harmless if TTL is not enabled
-        # on the table: DynamoDB simply stores the attribute.
-        item["ttl"] = int(time.time()) + 90 * 86400
-        _table().put_item(Item=item)
+        with _local_lock:
+            rows = _local_read_all()
+            rows.append(case.model_dump(mode="json"))
+            _local_write_all(rows)
     except Exception as exc:  # noqa: BLE001 — see docstring
         _logger.warning("casebook_write_failed", extra={"data": f"{type(exc).__name__}: {exc}"})
 
@@ -278,11 +246,6 @@ def record_feedback(
     reads from this feature (how often readers flag answers) drifts upward
     for reasons that have nothing to do with answer quality.
 
-    In DynamoDB this is one TransactWriteItems. It costs twice the write
-    units of a plain put, which on this table's volume is nothing, and it is
-    the only way to make "claim if absent AND write the rest" a single
-    decision two concurrent Lambdas cannot both win.
-
     RAISES on storage failure, unlike record(). record() is a byproduct of
     answering and must not cost the answer; here the write IS the request,
     and telling a reader "thanks, noted" while their report was dropped means
@@ -290,104 +253,45 @@ def record_feedback(
     """
     field = "helpful" if verdict == FeedbackVerdict.HELPFUL else "wrong"
 
-    if get_settings().local_mode:
-        with _local_lock:
-            claims_path = _claims_path()
-            claims: dict[str, str] = {}
-            if claims_path.exists():
-                try:
-                    claims = json.loads(claims_path.read_text(encoding="utf-8"))
-                except (json.JSONDecodeError, OSError):
-                    claims = {}
-            key = f"{owner_id}#{trace_id}"
-            if key in claims:
-                return False
-
-            # Build every new state first, then publish. Each file write is
-            # atomic on its own (tmp + os.replace); the lock is what makes the
-            # three appear together to any other request in this process.
-            rows = _local_read_all()
-            if case is not None:
-                rows.append(case.model_dump(mode="json"))
-
-            stats_path = _stats_path()
-            stats: dict[str, dict[str, int]] = {}
-            if stats_path.exists():
-                try:
-                    stats = json.loads(stats_path.read_text(encoding="utf-8"))
-                except (json.JSONDecodeError, OSError):
-                    stats = {}
-            row = stats.setdefault(f"{owner_id}#{day}", {"answered": 0, "refused": 0})
-            row["rated"] = row.get("rated", 0) + 1
-            row[field] = row.get(field, 0) + 1
-
-            claims[key] = verdict.value
-
-            if case is not None:
-                _local_write_all(rows)
-            _atomic_json_write(stats_path, stats)
-            # The claim goes LAST. If anything above raised, no claim exists,
-            # so a retry records normally instead of reporting "already rated"
-            # for a verdict that was never stored.
-            _atomic_json_write(claims_path, claims)
-        return True
-
-    import boto3
-    from boto3.dynamodb.types import TypeSerializer
-    from botocore.exceptions import ClientError
-
-    settings = get_settings()
-    table_name = settings.ddb_table_documents
-    ser = TypeSerializer()
-
-    def typed(item: dict[str, Any]) -> dict[str, Any]:
-        return {k: ser.serialize(v) for k, v in item.items() if v is not None}
-
-    ttl = int(time.time()) + 90 * 86400
-    ops: list[dict[str, Any]] = [
-        {
-            "Put": {
-                "TableName": table_name,
-                "Item": typed({
-                    "pk": f"{_CLAIM_PK_PREFIX}{owner_id}",
-                    "sk": trace_id,
-                    "verdict": verdict.value,
-                    "created_at": utc_now(),
-                    "ttl": ttl,
-                }),
-                "ConditionExpression": "attribute_not_exists(pk)",
-            }
-        },
-        {
-            "Update": {
-                "TableName": table_name,
-                "Key": typed({"pk": f"{_STATS_PK_PREFIX}{owner_id}", "sk": day}),
-                "UpdateExpression": f"ADD rated :one, {field} :one",
-                "ExpressionAttributeValues": {":one": {"N": "1"}},
-            }
-        },
-    ]
-    if case is not None:
-        item = case.model_dump(mode="json")
-        item["pk"] = f"{_PK_PREFIX}{case.owner_id}"
-        item["sk"] = f"{case.created_at}#{case.case_id}"
-        item["ttl"] = ttl
-        ops.append({"Put": {"TableName": table_name, "Item": typed(item)}})
-
-    client = boto3.client("dynamodb", region_name=settings.aws_region)
-    try:
-        client.transact_write_items(TransactItems=ops)
-    except ClientError as exc:
-        err = exc.response.get("Error", {})
-        reasons = exc.response.get("CancellationReasons") or []
-        # The claim is op 0. If IT is the one that failed its condition, this
-        # reader already rated this answer; any other cancellation is a real
-        # failure and must surface.
-        if err.get("Code") == "TransactionCanceledException" and (
-            reasons and reasons[0].get("Code") == "ConditionalCheckFailed"
-        ):
+    with _local_lock:
+        claims_path = _claims_path()
+        claims: dict[str, str] = {}
+        if claims_path.exists():
+            try:
+                claims = json.loads(claims_path.read_text(encoding="utf-8"))
+            except (json.JSONDecodeError, OSError):
+                claims = {}
+        key = f"{owner_id}#{trace_id}"
+        if key in claims:
             return False
-        raise
+
+        # Build every new state first, then publish. Each file write is
+        # atomic on its own (tmp + os.replace); the lock is what makes the
+        # three appear together to any other request in this process.
+        rows = _local_read_all()
+        if case is not None:
+            rows.append(case.model_dump(mode="json"))
+
+        stats_path = _stats_path()
+        stats: dict[str, dict[str, int]] = {}
+        if stats_path.exists():
+            try:
+                stats = json.loads(stats_path.read_text(encoding="utf-8"))
+            except (json.JSONDecodeError, OSError):
+                stats = {}
+        row = stats.setdefault(f"{owner_id}#{day}", {"answered": 0, "refused": 0})
+        row["rated"] = row.get("rated", 0) + 1
+        row[field] = row.get(field, 0) + 1
+
+        claims[key] = verdict.value
+
+        if case is not None:
+            _local_write_all(rows)
+        _atomic_json_write(stats_path, stats)
+        # The claim goes LAST. If anything above raised, no claim exists,
+        # so a retry records normally instead of reporting "already rated"
+        # for a verdict that was never stored.
+        _atomic_json_write(claims_path, claims)
     return True
 
 
@@ -401,19 +305,8 @@ def _atomic_json_write(path: Path, data: Any) -> None:
 def list_for_owner(owner_id: str, *, since: str | None = None) -> list[Case]:
     """Cases for one owner, oldest first. Never raises."""
     try:
-        if get_settings().local_mode:
-            with _local_lock:
-                rows = [r for r in _local_read_all() if r.get("owner_id") == owner_id]
-        else:
-            from boto3.dynamodb.conditions import Key
-
-            # Key condition only — the sort key starts with the timestamp, so
-            # the time window is part of the query rather than a filter applied
-            # after reading (and paying for) everything.
-            cond = Key("pk").eq(f"{_PK_PREFIX}{owner_id}")
-            if since:
-                cond = cond & Key("sk").gte(since)
-            rows = _table().query(KeyConditionExpression=cond).get("Items", [])
+        with _local_lock:
+            rows = [r for r in _local_read_all() if r.get("owner_id") == owner_id]
         cases = [Case(**{k: v for k, v in r.items() if k in Case.model_fields}) for r in rows]
     except Exception as exc:  # noqa: BLE001
         _logger.warning("casebook_read_failed", extra={"data": f"{type(exc).__name__}: {exc}"})
@@ -424,14 +317,8 @@ def list_for_owner(owner_id: str, *, since: str | None = None) -> list[Case]:
 
 
 def list_for_tenant(tenant_id: str, *, fallback_owner: str) -> list[Case]:
-    """Every case in one tenant, oldest first — the tenant admin's review queue.
-
-    Local storage reads the casebook file, which holds every owner's cases.
-    In AWS the casebook is partitioned by owner (one Query per owner, no scan),
-    so a tenant-wide read would mean a table scan on the request path; there it
-    returns the caller's own cases and promotion stays a CLI act anyway.
-    """
-    if not tenant_id or not get_settings().local_mode:
+    """Every case in one tenant, oldest first — the tenant admin's review queue."""
+    if not tenant_id:
         return list_for_owner(fallback_owner)
     try:
         with _local_lock:
@@ -445,8 +332,6 @@ def list_for_tenant(tenant_id: str, *, fallback_owner: str) -> list[Case]:
 
 def reset_local() -> None:
     """Test helper: drop the local casebook."""
-    if not get_settings().local_mode:
-        raise RuntimeError("reset_local is local_mode only")
     with _local_lock:
         for path in (_local_path(), _claims_path()):
             if path.exists():
@@ -461,10 +346,7 @@ def reset_local() -> None:
 # denominator that failures alone cannot provide.
 #
 # So volume is kept separately as a per-owner, per-day counter: two integers a
-# day, incremented atomically, rather than a row per question. In AWS that is
-# an UpdateItem with ADD, which is safe under concurrency without a read (two
-# Lambdas answering at once both count) and is the same order of cost as the
-# trace write already made on every request.
+# day, incremented under the casebook lock, rather than a row per question.
 
 
 def _stats_path() -> Path:
@@ -479,30 +361,21 @@ def bump_totals(owner_id: str, outcome: CaseOutcome) -> None:
     """Count one completed request. Never raises — see record()."""
     field = "answered" if outcome == CaseOutcome.ANSWERED else "refused"
     try:
-        if get_settings().local_mode:
-            with _local_lock:
-                path = _stats_path()
-                data: dict[str, dict[str, int]] = {}
-                if path.exists():
-                    try:
-                        data = json.loads(path.read_text(encoding="utf-8"))
-                    except (json.JSONDecodeError, OSError):
-                        data = {}
-                key = f"{owner_id}#{_today()}"
-                row = data.setdefault(key, {"answered": 0, "refused": 0})
-                row[field] = row.get(field, 0) + 1
-                path.parent.mkdir(parents=True, exist_ok=True)
-                tmp = path.with_suffix(f".{os.getpid()}.tmp")
-                tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-                os.replace(tmp, path)
-            return
-        _table().update_item(
-            Key={"pk": f"{_STATS_PK_PREFIX}{owner_id}", "sk": _today()},
-            # ADD, not SET: an atomic increment needs no prior read, so two
-            # instances answering at the same moment cannot lose a count.
-            UpdateExpression=f"ADD {field} :one",
-            ExpressionAttributeValues={":one": 1},
-        )
+        with _local_lock:
+            path = _stats_path()
+            data: dict[str, dict[str, int]] = {}
+            if path.exists():
+                try:
+                    data = json.loads(path.read_text(encoding="utf-8"))
+                except (json.JSONDecodeError, OSError):
+                    data = {}
+            key = f"{owner_id}#{_today()}"
+            row = data.setdefault(key, {"answered": 0, "refused": 0})
+            row[field] = row.get(field, 0) + 1
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(f".{os.getpid()}.tmp")
+            tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+            os.replace(tmp, path)
     except Exception as exc:  # noqa: BLE001
         _logger.warning("casebook_totals_failed", extra={"data": f"{type(exc).__name__}: {exc}"})
 
@@ -510,28 +383,16 @@ def bump_totals(owner_id: str, outcome: CaseOutcome) -> None:
 def _stats_rows(owner_id: str, since_date: str) -> list[dict[str, Any]]:
     """Daily counter rows for one owner since YYYY-MM-DD. Never raises."""
     try:
-        if get_settings().local_mode:
-            path = _stats_path()
-            if not path.exists():
-                return []
-            with _local_lock:
-                data = json.loads(path.read_text(encoding="utf-8"))
-            return [
-                v
-                for k, v in data.items()
-                if k.startswith(f"{owner_id}#") and k.split("#", 1)[1] >= since_date
-            ]
-        from boto3.dynamodb.conditions import Key
-
-        rows: list[dict[str, Any]] = (
-            _table()
-            .query(
-                KeyConditionExpression=Key("pk").eq(f"{_STATS_PK_PREFIX}{owner_id}")
-                & Key("sk").gte(since_date)
-            )
-            .get("Items", [])
-        )
-        return rows
+        path = _stats_path()
+        if not path.exists():
+            return []
+        with _local_lock:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        return [
+            v
+            for k, v in data.items()
+            if k.startswith(f"{owner_id}#") and k.split("#", 1)[1] >= since_date
+        ]
     except Exception as exc:  # noqa: BLE001
         _logger.warning(
             "casebook_totals_read_failed", extra={"data": f"{type(exc).__name__}: {exc}"}

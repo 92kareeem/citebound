@@ -9,8 +9,8 @@ Why the deadline is enforced INSIDE the call: agents/budget.check_budget runs
 between graph nodes, so a node already inside a provider call could not be
 interrupted. A free-tier provider answers a token-per-minute limit with a
 Retry-After measured in tens of seconds, and three retries across several
-nodes turned a measured 45-second budget into a 285-second request. In Lambda
-that is a function timeout and a 502 with no refusal at all.
+nodes turned a measured 45-second budget into a 285-second request: behind
+any proxy timeout, a 502 with no refusal at all.
 """
 
 from __future__ import annotations

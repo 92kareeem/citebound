@@ -1,6 +1,6 @@
 # Citebound task runner.
 #
-#   make up        the whole stack in docker (no Python, Node or AWS needed)
+#   make up        the whole stack in docker (no Python or Node needed)
 #   make dev       backend + frontend on your machine, hot reload
 #   make check     everything CI runs: lint, types, backend + frontend tests
 #
@@ -16,7 +16,7 @@ PY := $(VENV)/bin/python
 endif
 
 .PHONY: help up down reset logs demo dev serve web venv install ingest smoke test \
-        test-web lint check eval regressions deploy bench bench-up bench-down
+        test-web lint check eval regressions bench bench-up bench-down
 
 help:
 	@grep -E '^# ' Makefile | head -6 | sed 's/^# //'
@@ -86,9 +86,6 @@ eval:
 
 regressions:
 	$(PY) evals/run.py --regressions-only
-
-deploy:
-	bash infra/deploy.sh
 
 # ------------------------------------------------------------------ load test
 # JMeter 5.6+ and Java 17+ on this machine; see benchmarks/README.md.

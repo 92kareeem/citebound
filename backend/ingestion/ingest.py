@@ -4,8 +4,8 @@ Usage:
     python -m ingestion.ingest ./corpus          # chunk + embed + write index/
     python -m ingestion.ingest --smoke-only "your question"   # query existing index
 
-Role in architecture: the offline half of RAG. Runs on your laptop (or CI),
-never in Lambda. Full rebuild each run + deterministic chunk ids = idempotent.
+Role in architecture: the offline half of RAG. Runs on your laptop or in CI.
+Full rebuild each run + deterministic chunk ids = idempotent.
 """
 
 import argparse

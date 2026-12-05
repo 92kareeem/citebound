@@ -7,7 +7,7 @@ Please report security issues privately through
 for this repository. Do not open a public issue.
 
 Include what you can: the component (`citebound` package, the API, the
-UI, the AWS deployment scripts), steps to reproduce, and the impact you
+UI, the Docker images), steps to reproduce, and the impact you
 believe it has. You will get an acknowledgement within 72 hours and a status
 update within 14 days.
 

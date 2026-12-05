@@ -2,8 +2,8 @@
 // the key here is the DEMO key only (quota-limited server-side, rotatable).
 // The admin key must never appear in a deployed bundle.
 //
-// In local storage mode the server ships five fixture identities (two
-// tenants, four roles) so access control can be demonstrated from a browser.
+// The server ships five fixture identities (two tenants, four roles) so
+// access control can be demonstrated from a browser.
 // The "acting as" switcher swaps between them; it exists only against a
 // local API and is never offered against a deployed one.
 
@@ -132,7 +132,7 @@ export function postQuery(
 /**
  * Ask over Server-Sent Events. `onStage` fires once per completed graph node;
  * the answer arrives only in the resolved result, after it has been verified.
- * Behind a proxy that buffers (AWS Lambda Function URLs do), every event lands
+ * Behind a proxy that buffers responses, every event lands
  * at once at the end — the result is identical, only the progress is lost.
  */
 export async function streamQuery(
@@ -183,15 +183,6 @@ export function getHealth(): Promise<Health> {
 
 // ---------------------------------------------------------------- uploads
 
-interface UploadTicket {
-  doc_id: string;
-  upload_url: string;
-  fields: Record<string, string>;
-  filename: string;
-  max_bytes: number;
-  expires_in_seconds: number;
-}
-
 interface IndexResult {
   doc_id: string;
   chunks_indexed: number;
@@ -209,31 +200,12 @@ function accessParams(opts: UploadOptions): string {
   return p.toString();
 }
 
-// Three-step upload (production/AWS): get a signed S3 form, POST the file
-// straight to S3 (no API key — different origin), then ask the API to index it.
-async function uploadViaS3(file: File, opts: UploadOptions, onStage?: (stage: string) => void): Promise<IndexResult> {
-  onStage?.("Requesting upload…");
-  const ticket = await request<UploadTicket>(
-    `/v1/documents?filename=${encodeURIComponent(file.name)}&${accessParams(opts)}`,
-    { method: "POST" },
-  );
-  if (file.size > ticket.max_bytes) {
-    throw new ApiError(413, `File too large — max ${(ticket.max_bytes / 1e6).toFixed(0)} MB`);
-  }
-
-  onStage?.("Uploading to S3…");
-  const form = new FormData();
-  for (const [k, v] of Object.entries(ticket.fields)) form.append(k, v);
-  form.append("file", file);
-  const s3resp = await fetch(ticket.upload_url, { method: "POST", body: form });
-  if (!s3resp.ok) throw new ApiError(s3resp.status, "S3 upload rejected the file");
-
-  onStage?.("Indexing (chunk + embed)…");
-  return request<IndexResult>(`/v1/documents/${ticket.doc_id}/index`, { method: "POST" });
-}
-
-// Single-step upload (local dev and docker compose): the API chunks + embeds directly.
-async function uploadLocal(file: File, opts: UploadOptions, onStage?: (stage: string) => void): Promise<IndexResult> {
+// One request: the API stores the file, then chunks and embeds it.
+export async function uploadDocument(
+  file: File,
+  opts: UploadOptions,
+  onStage?: (stage: string) => void,
+): Promise<IndexResult> {
   onStage?.("Uploading and indexing (chunk + embed)…");
   const form = new FormData();
   form.append("file", file);
@@ -244,14 +216,6 @@ async function uploadLocal(file: File, opts: UploadOptions, onStage?: (stage: st
   });
   if (!resp.ok) throw await failure(resp, "upload failed");
   return resp.json() as Promise<IndexResult>;
-}
-
-export function uploadDocument(
-  file: File,
-  opts: UploadOptions,
-  onStage?: (stage: string) => void,
-): Promise<IndexResult> {
-  return IS_LOCAL_API ? uploadLocal(file, opts, onStage) : uploadViaS3(file, opts, onStage);
 }
 
 // ---------------------------------------------------------------- documents

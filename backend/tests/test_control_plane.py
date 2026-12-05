@@ -228,7 +228,7 @@ def demo_api(offline_env: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
 
 def test_health_reports_the_deployment_shape(demo_api: Any) -> None:
     body = demo_api.get("/healthz").json()
-    assert body["demo_mode"] is True and body["storage_backend"] == "local"
+    assert body["demo_mode"] is True
     assert body["llm_configured"] is False and body["version"]
 
 

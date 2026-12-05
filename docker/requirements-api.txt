@@ -1,7 +1,6 @@
-# Lambda image deps — deliberately NOT pyproject.toml: no torch, no
-# sentence-transformers (query embedding uses onnxruntime). pymupdf IS here so
-# the /documents/{id}/index endpoint can parse uploaded PDFs in-Lambda; it is
-# a small pure-wheel (~20 MB) that keeps the image inside ECR's 500 MB tier.
+# API image deps — deliberately NOT pyproject.toml: no torch, no
+# sentence-transformers (query embedding uses onnxruntime), so the image stays
+# small. pymupdf is here so uploaded PDFs can be parsed in the container.
 fastapi~=0.115
 # Required by the UploadFile parameter on /v1/documents/local-upload. FastAPI
 # checks for it when the ROUTE IS REGISTERED, i.e. at import time — so its
@@ -9,7 +8,6 @@ fastapi~=0.115
 # route returns 502, /healthz included. It was in pyproject.toml but not here:
 # two dependency manifests, and only one of them got the package.
 python-multipart~=0.0.12
-mangum~=0.19
 pydantic~=2.9
 pydantic-settings~=2.6
 httpx~=0.27

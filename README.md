@@ -301,7 +301,7 @@ vendors. Fully air-gapped: `docker compose --profile ollama up` with
 Every document has a tenant, the roles it is shared with, and a classification
 (`PUBLIC < INTERNAL < CONFIDENTIAL < RESTRICTED`). Access is enforced before
 scoring: FAISS receives an ID selector, so forbidden rows are never ranked.
-Anything not visible is a 404, never a 403. Local mode ships five identities
+Anything not visible is a 404, never a 403. The API ships five demo identities
 (`demo-local`, `finance-local`, `contractor-local`, `admin-local`,
 `globex-local`) for trying this from the browser.
 

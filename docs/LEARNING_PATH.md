@@ -2,7 +2,7 @@
 
 Ten checkpoints, in the order the code depends on them. Each names the files
 to read, the idea to take away, and an exercise that proves you have it. The
-exercises run offline: no provider key, no AWS.
+exercises run offline: no provider key, no cloud account.
 
 Set up once:
 

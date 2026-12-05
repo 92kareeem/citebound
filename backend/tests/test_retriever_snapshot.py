@@ -49,8 +49,6 @@ def _publish(root: Any, chunks: list[Chunk], base: str | None) -> str:
 @pytest.fixture()
 def index_root(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setenv("INDEX_DIR", str(tmp_path))
-    monkeypatch.setenv("LOCAL_MODE", "true")
-    monkeypatch.setenv("USE_S3_INDEX", "false")
     get_settings.cache_clear()
     retriever_snapshot.invalidate()
     yield tmp_path

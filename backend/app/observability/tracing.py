@@ -1,8 +1,8 @@
 """Per-request trace: what every node did, what it cost, how long it took.
 
 Role in architecture: nodes only ever call record_step() and add_cost(); the
-persistence backend (in-memory locally, DynamoDB in AWS) is swapped without
-touching any node. The stored shape is TraceRecord in schemas.py, and it is
+persistence (an append-only file, below) can change without touching any
+node. The stored shape is TraceRecord in schemas.py, and it is
 what the trace inspector, the telemetry aggregation and the eval harness all
 read, so a field added here reaches all three.
 """
@@ -80,8 +80,9 @@ class TraceRecorder:
 
 
 # ------------------------------------------------------------ trace store
-# Single PutItem at request end (never partial mid-request writes).
-# local_mode keeps traces in memory so the API works on a laptop.
+# One append at request end (never partial mid-request writes), to an
+# append-only traces.jsonl beside the registry, mirrored in a bounded
+# in-memory map so reads never touch the disk after the first.
 
 _local_traces: dict[str, dict[str, Any]] = {}
 _LOCAL_MAX = 5_000  # bounded: a long-running compose instance must not grow forever
@@ -99,10 +100,8 @@ def _local_path() -> Path:
 def _ensure_loaded() -> None:
     """Load the append-only trace log for the current INDEX_DIR, once.
 
-    Local traces used to live only in memory, so a restart emptied the
-    telemetry tab and made every earlier answer un-rateable. They are now
-    appended to traces.jsonl beside the registry and read back lazily.
-    Reloaded when INDEX_DIR changes, which is what keeps tests isolated.
+    Reloaded when INDEX_DIR changes, which is what keeps tests isolated. A
+    torn last line after a crash is skipped rather than failing the load.
     """
     global _loaded_from
     path = _local_path()
@@ -115,7 +114,7 @@ def _ensure_loaded() -> None:
                 try:
                     row = json.loads(line)
                 except json.JSONDecodeError:
-                    continue  # a torn last line after a crash is not fatal
+                    continue
                 _local_traces[row["trace_id"]] = row
         while len(_local_traces) > _LOCAL_MAX:
             _local_traces.pop(next(iter(_local_traces)))
@@ -123,83 +122,33 @@ def _ensure_loaded() -> None:
 
 
 def put_trace(record: dict[str, Any]) -> None:
-    from app.config import get_settings
-
-    settings = get_settings()
     created = record.get("created_at") or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     record = {**record, "created_at": created}
-    if settings.local_mode:
-        with _local_lock:
-            _ensure_loaded()
-            _local_traces[record["trace_id"]] = record
-            while len(_local_traces) > _LOCAL_MAX:
-                _local_traces.pop(next(iter(_local_traces)))
-            path = _local_path()
-            path.parent.mkdir(parents=True, exist_ok=True)
-            with path.open("a", encoding="utf-8") as f:
-                f.write(json.dumps(record, default=str) + "\n")
-        return
-    import boto3
-
-    record["ttl"] = int(time.time()) + 30 * 86400  # NON-NEGOTIABLE 30-day expiry
-    table = boto3.resource("dynamodb", region_name=settings.aws_region).Table(
-        settings.ddb_table_traces
-    )
-    table.put_item(Item=_to_ddb(record))
+    with _local_lock:
+        _ensure_loaded()
+        _local_traces[record["trace_id"]] = record
+        while len(_local_traces) > _LOCAL_MAX:
+            _local_traces.pop(next(iter(_local_traces)))
+        path = _local_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(record, default=str) + "\n")
 
 
 def get_trace(trace_id: str) -> dict[str, Any] | None:
-    from app.config import get_settings
-
-    settings = get_settings()
-    if settings.local_mode:
-        with _local_lock:
-            _ensure_loaded()
-            return _local_traces.get(trace_id)
-    import boto3
-
-    table = boto3.resource("dynamodb", region_name=settings.aws_region).Table(
-        settings.ddb_table_traces
-    )
-    item: dict[str, Any] | None = table.get_item(Key={"trace_id": trace_id}).get("Item")
-    return item
+    with _local_lock:
+        _ensure_loaded()
+        return _local_traces.get(trace_id)
 
 
 def list_traces(limit: int = 20, *, user_id: str | None = None) -> list[dict[str, Any]]:
-    """Most recent traces, newest first.
-
-    AWS mode queries the user_id-created_at GSI when a user is given, which
-    is the access pattern the telemetry tab needs; the admin-wide listing
-    stays a bounded scan because there is no partition that means "everyone".
-    """
-    from app.config import get_settings
-
-    settings = get_settings()
-    if settings.local_mode:
-        with _local_lock:
-            _ensure_loaded()
-            rows = list(_local_traces.values())
-        if user_id is not None:
-            rows = [r for r in rows if r.get("user_id") == user_id]
-        return rows[-limit:][::-1]
-    import boto3
-
-    table = boto3.resource("dynamodb", region_name=settings.aws_region).Table(
-        settings.ddb_table_traces
-    )
+    """Most recent traces, newest first, optionally for one user."""
+    with _local_lock:
+        _ensure_loaded()
+        rows = list(_local_traces.values())
     if user_id is not None:
-        from boto3.dynamodb.conditions import Key
-
-        resp = table.query(
-            IndexName="user_id-created_at-index",
-            KeyConditionExpression=Key("user_id").eq(user_id),
-            ScanIndexForward=False,
-            Limit=limit,
-        )
-        items: list[dict[str, Any]] = resp.get("Items", [])
-        return items
-    scanned: list[dict[str, Any]] = table.scan(Limit=limit).get("Items", [])
-    return scanned
+        rows = [r for r in rows if r.get("user_id") == user_id]
+    return rows[-limit:][::-1]
 
 
 def reset_local() -> None:
@@ -208,14 +157,3 @@ def reset_local() -> None:
     with _local_lock:
         _local_traces.clear()
         _loaded_from = None
-
-
-def _to_ddb(obj: object) -> object:
-    """Recursively convert floats to str for DynamoDB (no float type support)."""
-    if isinstance(obj, float):
-        return str(obj)
-    if isinstance(obj, dict):
-        return {k: _to_ddb(v) for k, v in obj.items()}
-    if isinstance(obj, list):
-        return [_to_ddb(v) for v in obj]
-    return obj

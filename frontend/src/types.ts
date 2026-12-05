@@ -282,7 +282,6 @@ export interface Health {
   status: string;
   index_version: string;
   model_warm: boolean;
-  storage_backend: string;
   llm_provider: string;
   llm_configured: boolean;
   demo_mode: boolean;

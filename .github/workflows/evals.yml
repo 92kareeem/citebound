@@ -71,7 +71,7 @@ jobs:
       # the golden dataset asserts that "what is the company's parental leave
       # policy?" and "which cloud provider hosts the infrastructure?" are
       # UNANSWERABLE. An ADR discussing a parental-leave example, or a system
-      # guide naming AWS on every page, is enough to turn a correct refusal
+      # guide naming a cloud provider on every page, is enough to turn a correct refusal
       # into a confident answer and fail the refusal gate for a documentation
       # change. Engineering docs are not corpus.
       - name: Build index from the demo corpus

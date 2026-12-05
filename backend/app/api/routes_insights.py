@@ -118,9 +118,9 @@ def knowledge_gaps(
 
 
 def _writable(ctx: AccessContext) -> bool:
-    """The suite is a file in the repository. Only a server running next to
-    the repository (local storage) can write it, and only for an admin."""
-    return get_settings().local_mode and ctx.is_admin
+    """The suite is a file in the repository, written by the server running
+    next to it, and only for an admin."""
+    return ctx.is_admin
 
 
 def _promote_command(case_id: str, owner: str) -> str:

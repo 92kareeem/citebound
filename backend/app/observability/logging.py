@@ -1,8 +1,7 @@
 """Structured JSON logging.
 
-Role in architecture: every log line is one JSON object so CloudWatch Logs
-Insights can filter/join by trace_id across a request even though each
-Lambda invocation is otherwise stateless.
+Role in architecture: every log line is one JSON object so any log
+aggregator can filter and join by trace_id across a request.
 """
 
 import json

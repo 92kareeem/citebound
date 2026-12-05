@@ -8,7 +8,7 @@
 **Status of this document:** maintained alongside the code. Sections marked
 🔬 **Measured** cite numbers from a real run recorded in `evals/`. Sections
 marked 📐 **Reviewed, not live-verified** describe code that has been read and
-reasoned about but not executed against live AWS.
+reasoned about but not exercised by a recorded run.
 
 ---
 
@@ -322,9 +322,10 @@ the last few for rollback.
 `_write_pointer` performs a compare-and-set against the expected current
 version and raises `ConcurrentUpdateError` on a mismatch.
 
-> ⚠️ **Known limitation — see §12.** That CAS is process-local. It is correct
-> for a single process; it does **not** make concurrent writers safe across
-> multiple Lambda instances.
+> ⚠️ **Known limitation — see §12.** That CAS, and the publication lock
+> around it (`rag/index_lock.py`), are process-local. They are correct for one
+> API process; they do **not** make writers in several processes sharing one
+> `INDEX_DIR` safe.
 
 ---
 
@@ -780,8 +781,13 @@ trustworthy than one whose limits are discovered.
     product's one promise. The cost is that the user waits with no partial
     output.
 12. **External LLM dependency.** Groq outage → 503, with a circuit breaker to
-    fail fast rather than pile up. Evidence also leaves AWS to reach Groq,
-    which is a data-boundary decision a buyer may need to approve.
+    fail fast rather than pile up. Evidence also leaves the host to reach a
+    hosted provider, which is a data-boundary decision a buyer may need to
+    approve; `LLM_PROVIDER=local` keeps it on the machine.
+13. **One API process per `INDEX_DIR`.** The publication lock, quota
+    counters, answer cache and casebook writes are coordinated in memory.
+    Running several workers against the same data directory is not
+    supported; scale by giving each instance its own.
 
 ---
 
@@ -795,19 +801,17 @@ demands it, not in anticipation.
 | Follow-up questions retrieve badly | Resolve references into a standalone search query (`search_query` already exists for exactly this) |
 | "List every X" answers come back short | Coverage-oriented traversal, and say so when coverage is incomplete |
 | Two documents disagree | Effective dates and approval status on the document record; surface the conflict rather than picking |
-| Ingestion exceeds request timeout | S3 event → SQS → worker; status already models async |
+| Ingestion exceeds request timeout | A queue and a worker; document status already models async |
 | Corpus outgrows full rebuild | Incremental index updates |
 | FAISS flat search too slow | IVF/HNSW, or a managed vector store |
 | Retrieval hit-rate degrades | Reranker — on evidence, not by default |
 | Multi-user product | Real identity (OIDC) replacing API keys |
+| Several API processes share one corpus | A shared store for the registry, casebook and counters, and a cross-process publication lock |
 
 The first three are **correctness** triggers: the system can be confidently
 wrong in each case, and being confidently wrong is the one failure this product
 is not allowed to have. The rest are performance or scale triggers, and should
 be taken when a measurement demands it rather than in anticipation.
-
-The previous entry at the top of this table — a DynamoDB conditional-write lock
-for concurrent writers — has since been built (`rag/index_lock.py`).
 
 ---
 
@@ -832,7 +836,7 @@ backend/app/
 frontend/src/       components/ · lib/markdown · api.ts · types.ts
 evals/              run.py · router_ab.py · golden_dataset.json · report.md
 docs/adr/           architectural decision records
-infra/              deploy.sh · IAM · DynamoDB · S3 · CloudFront specs
+docker/             API and web images · compose entrypoint
 ```
 
 ---
@@ -947,19 +951,16 @@ volume, and the interface does not change.
 **The answer rate needs a denominator the casebook does not have.** The
 casebook records failures only. Deriving a rate from it would report something
 near zero and make a healthy system look broken. Volume is therefore counted
-separately — two integers per owner per day, incremented with a DynamoDB `ADD`,
-which is atomic and needs no prior read, so two instances answering at once
-cannot lose a count.
+separately — two integers per owner per day, incremented under the casebook's
+lock, so two requests answering at once cannot lose a count.
 
 **An empty workspace reports 100%, not 0%.** No denominator is not a bad score,
 and 0% is the first thing a stakeholder would see on a fresh demo.
 
 ### What it costs to run
 
-Nothing new. Cases live in the **existing** documents table under
-`pk="CASE#<owner>"` with a time-ordered sort key, so a 30-day window is one
-Query with a key condition and no filter scan — the same trick as the
-publication lock row. No new table, no GSI, no IAM change.
+Nothing new. Cases are a JSON file beside the document registry under
+`INDEX_DIR`, written atomically (temp file, then rename). No new service.
 
 Storage grows with **failures**, not with traffic, which is the right shape: a
 system that is working well writes almost nothing.

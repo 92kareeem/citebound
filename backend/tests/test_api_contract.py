@@ -10,8 +10,6 @@ only the LLM is stubbed.
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from app.config import get_settings
 from app.documents import registry
@@ -25,7 +23,6 @@ ADMIN = {"x-api-key": "admin-local"}
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("INDEX_DIR", str(tmp_path))
-    monkeypatch.setenv("LOCAL_MODE", "true")
     get_settings.cache_clear()
 
     from app.agents import retriever
@@ -171,19 +168,6 @@ def test_upload_size_limit_is_exact_at_the_boundary(client) -> None:
     assert upload(limit - 1).status_code != 413
     assert upload(limit).status_code != 413  # AT the limit is allowed
     assert upload(limit + 1).status_code == 413  # one byte over is not
-
-
-def test_presigned_upload_policy_carries_the_same_limit(client) -> None:
-    """Defense in depth: the S3 policy must enforce the cap independently.
-
-    In the AWS flow the browser POSTs straight to S3 without touching the API,
-    so a limit checked only in `local-upload` would not apply to the path that
-    production actually uses.
-    """
-    from app.api import routes_ingest
-
-    src = Path(routes_ingest.__file__).read_text(encoding="utf-8")
-    assert '["content-length-range", 1, settings.max_upload_bytes]' in src
 
 
 def test_upload_rejects_unsupported_extension(client) -> None:

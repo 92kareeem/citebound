@@ -19,7 +19,6 @@ from app.models.schemas import Case, CaseDiagnosis, CaseOutcome
 @pytest.fixture()
 def store(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setenv("INDEX_DIR", str(tmp_path))
-    monkeypatch.setenv("LOCAL_MODE", "true")
     get_settings.cache_clear()
     casebook.reset_local()
     yield tmp_path

@@ -5,7 +5,7 @@ Thanks for looking. This repository holds two things with two licenses:
 | Part | Where | License | What it is |
 |---|---|---|---|
 | `citebound` | [`packages/citebound/`](packages/citebound) | Apache-2.0 | The deterministic grounding gate as a dependency-free Python package |
-| Citebound | everything else | AGPL-3.0 | The full platform: API, agent graph, control plane UI, AWS deployment |
+| Citebound | everything else | AGPL-3.0 | The full platform: API, agent graph, control plane UI, Docker deployment |
 
 Most first contributions land in the package: it is small, pure Python, fully
 offline to test, and every rule in it exists because of a real failure that

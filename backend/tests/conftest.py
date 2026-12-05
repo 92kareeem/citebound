@@ -20,7 +20,6 @@ from fastapi.testclient import TestClient
 @pytest.fixture()
 def offline_env(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     monkeypatch.setenv("INDEX_DIR", str(tmp_path / "index"))
-    monkeypatch.setenv("STORAGE_BACKEND", "local")
     monkeypatch.setenv("INDEX_REFRESH_SECONDS", "0")
     monkeypatch.setenv("GROQ_API_KEY", "")
     monkeypatch.setenv("REGRESSIONS_PATH", str(tmp_path / "regressions.json"))

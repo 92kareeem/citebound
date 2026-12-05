@@ -69,7 +69,7 @@ class DocumentErrorCode(StrEnum):
     NO_EXTRACTABLE_TEXT = "NO_EXTRACTABLE_TEXT"
     TOO_LARGE = "TOO_LARGE"
     TOO_MANY_PAGES = "TOO_MANY_PAGES"
-    # Registered before a presigned URL was issued, but the bytes never
+    # Registered before its bytes were stored, but the bytes never
     # arrived. Reported instead of leaving the document stuck in UPLOADING
     # forever, where it would also consume the owner's capacity quota.
     UPLOAD_ABANDONED = "UPLOAD_ABANDONED"
@@ -167,7 +167,7 @@ RETRYABLE_ERRORS = frozenset({"PUBLISH_CONTENTION", "INTERNAL_ERROR"})
 
 
 class DocumentSummary(BaseModel):
-    """Public projection of DocumentRecord — no storage_key (internal S3 layout
+    """Public projection of DocumentRecord — no storage_key (internal storage layout
     is not the client's business) and no owner_id (implied by the caller)."""
 
     document_id: str
@@ -408,15 +408,6 @@ class RefusalResponse(BaseModel):
 # ---------------------------------------------------------------- ingestion
 
 
-class PresignedUploadResponse(BaseModel):
-    doc_id: str
-    upload_url: str  # S3 endpoint the browser POSTs a multipart form to
-    fields: dict[str, str]  # signed form fields (policy, signature, key, ...)
-    filename: str
-    max_bytes: int
-    expires_in_seconds: int
-
-
 class IndexJobResponse(BaseModel):
     doc_id: str
     chunks_indexed: int
@@ -454,14 +445,13 @@ class TraceRecord(BaseModel):
 
 
 class HealthResponse(BaseModel):
-    """Liveness plus the deployment shape, so a client can adapt its UI: the
-    chaos demo is offered only when demo_mode is on, the "acting as" switcher
-    only in local storage, and a missing provider key is said out loud."""
+    """Liveness plus what a client needs to adapt its UI: the chaos demo is
+    offered only when demo_mode is on, and a missing provider key is said out
+    loud rather than surfacing as a 401 mid-answer."""
 
     status: str = "ok"
     index_version: str
     model_warm: bool
-    storage_backend: str = "local"
     llm_provider: str = "groq"
     llm_configured: bool = False
     demo_mode: bool = False
@@ -741,8 +731,8 @@ class RatchetCandidate(BaseModel):
     correction: str | None = None
     asked_at: str
     owner_id: str
-    # The exact CLI command, so promotion is never blocked on the UI: in AWS
-    # mode the suite lives in git, and only a person with the repo can write it.
+    # The exact CLI command, so promotion is never blocked on the UI: the
+    # suite lives in git, and a person with the repo can always run it.
     promote_command: str
 
 

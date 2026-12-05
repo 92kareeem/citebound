@@ -8,8 +8,7 @@
 #   docker compose --profile ollama up --build
 #   docker compose exec ollama ollama pull llama3.1:8b
 #
-# Storage is local files in the `citebound-data` volume. The same code runs
-# against DynamoDB + S3 + Lambda with STORAGE_BACKEND=aws (see infra/).
+# Storage is local files in the `citebound-data` volume.
 
 name: citebound
 
@@ -21,9 +20,8 @@ services:
     env_file:
       - path: .env
         required: false
-    # These win over .env: compose is always the local, zero-AWS shape.
+    # These win over .env, so the container layout is always the same.
     environment:
-      STORAGE_BACKEND: local
       DEMO_MODE: "true"
       INDEX_DIR: /data/index
       EMBED_BACKEND: onnx

@@ -7,8 +7,8 @@ interrupted — and Groq answers a free-tier token-per-minute limit with a
 Retry-After measured in tens of seconds, retried three times, across several
 nodes.
 
-On a laptop that is a slow answer. In Lambda it is a function timeout and a
-502 with no refusal at all, which is the failure this system is specifically
+On a laptop that is a slow answer. Behind any proxy timeout it is a 502 with
+no refusal at all, which is the failure this system is specifically
 supposed not to have.
 """
 

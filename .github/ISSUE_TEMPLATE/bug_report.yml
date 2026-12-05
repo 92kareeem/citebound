@@ -13,7 +13,6 @@ body:
         - Ingestion / indexing
         - Access control
         - docker compose
-        - AWS deployment
         - Evals / regression ratchet
         - Benchmarks
         - Other
