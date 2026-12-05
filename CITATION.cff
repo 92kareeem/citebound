@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: "If you use citebound in research or a product evaluation, please cite it as below."
+title: "citebound: deterministic citation and number verification for RAG answers"
+type: software
+authors:
+  - alias: 92kareeem
+repository-code: "https://github.com/92kareeem/citebound"
+url: "https://92kareeem.github.io/citebound/"
+license: Apache-2.0
+version: 0.2.1
+abstract: >-
+  citebound checks an LLM answer against the passages it cites. Every figure
+  must appear in the cited evidence, every citation must point at a passage
+  that supports its sentence, and polarity and units must agree. Wrong
+  citations are re-pointed, unsupported sentences are removed, and an answer
+  that is mostly unsupported is refused with a reason code. It makes no model
+  call. Accuracy is reported on a hand-written contrastive benchmark and on
+  one derived from RAGTruth's human-labelled hallucination spans.
+keywords:
+  - retrieval-augmented generation
+  - hallucination detection
+  - citation verification
+  - grounding
+  - LLM guardrails

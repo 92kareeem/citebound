@@ -11,6 +11,7 @@ Requires the ``build`` package (``pip install build``).
 
 from __future__ import annotations
 
+import html
 import json
 import re
 import shutil
@@ -23,7 +24,15 @@ ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = ROOT / "packages" / "citebound"
 HERE = Path(__file__).resolve().parent
 DIST = HERE / "dist"
-STATIC = ("index.html", "style.css", "app.js", "worker.js")
+STATIC = ("index.html", "style.css", "app.js", "worker.js", "og.png")
+SITE = "https://92kareeem.github.io/citebound/"
+# No robots.txt: crawlers only read it at the domain root, which a project
+# site under /citebound/ does not own. The sitemap is submitted directly.
+SITEMAP = """<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>{site}</loc><lastmod>{built}</lastmod></url>
+</urlset>
+"""
 
 
 def package_version() -> str:
@@ -45,6 +54,34 @@ def build_wheel(out: Path) -> Path:
     if len(wheels) != 1:
         raise SystemExit(f"expected exactly one wheel in {out}, found {wheels}")
     return wheels[0]
+
+
+def check_structured_data(page: str) -> None:
+    """Fail the build if the JSON-LD is invalid or claims a FAQ the page does
+    not show. Search engines drop a broken block silently, and penalise FAQ
+    markup that does not match visible text, so nothing else would notice."""
+    blocks = re.findall(
+        r'<script type="application/ld\+json">(.*?)</script>', page, flags=re.DOTALL
+    )
+    if not blocks:
+        raise SystemExit("index.html has no JSON-LD block")
+    visible = {html.unescape(q) for q in re.findall(r"<summary>(.*?)</summary>", page)}
+    for block in blocks:
+        data = json.loads(block)
+        for item in data if isinstance(data, list) else [data]:
+            if item.get("@type") != "FAQPage":
+                continue
+            for question in item["mainEntity"]:
+                if question["name"] not in visible:
+                    raise SystemExit(f"FAQ markup not shown on the page: {question['name']}")
+
+
+def write_discovery_files(built: str) -> None:
+    """sitemap.xml and llms.txt: what search engines and AI assistants read.
+    llms.txt is the repository's own, so the two copies never drift."""
+    check_structured_data((DIST / "index.html").read_text(encoding="utf-8"))
+    (DIST / "sitemap.xml").write_text(SITEMAP.format(site=SITE, built=built), encoding="utf-8")
+    shutil.copyfile(ROOT / "llms.txt", DIST / "llms.txt")
 
 
 def main() -> int:
@@ -70,6 +107,7 @@ def main() -> int:
         "built": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
     }
     (DIST / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    write_discovery_files(manifest["built"])
     # GitHub Pages would otherwise run Jekyll over the output.
     (DIST / ".nojekyll").write_text("", encoding="utf-8")
 

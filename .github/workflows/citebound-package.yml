@@ -9,10 +9,10 @@ name: citebound
 on:
   push:
     branches: [main]
-    paths: ["packages/citebound/**", ".github/workflows/citebound-package.yml"]
+    paths: ["packages/citebound/**", "CITATION.cff", ".github/workflows/citebound-package.yml"]
     tags: ["citebound-v*"]
   pull_request:
-    paths: ["packages/citebound/**", ".github/workflows/citebound-package.yml"]
+    paths: ["packages/citebound/**", "CITATION.cff", ".github/workflows/citebound-package.yml"]
 
 defaults:
   run:
@@ -48,6 +48,15 @@ jobs:
           deps = [d for p in tree if p["package"]["key"] == "citebound" for d in p["dependencies"]]
           assert not deps, f"citebound grew dependencies: {deps}"
           print("no runtime dependencies")
+          PY
+      - name: CITATION.cff names the version being released
+        run: |
+          python - <<'PY'
+          import re, pathlib
+          pkg = re.search(r'^version = "(.+)"', pathlib.Path("pyproject.toml").read_text(), re.M)[1]
+          cff = re.search(r"^version: (.+)$", pathlib.Path("../../CITATION.cff").read_text(), re.M)[1]
+          assert pkg == cff.strip(), f"CITATION.cff says {cff}, pyproject says {pkg}"
+          print("CITATION.cff version", pkg)
           PY
 
   build:
