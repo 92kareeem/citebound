@@ -10,6 +10,7 @@ read, so a field added here reaches all three.
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 import uuid
@@ -83,11 +84,17 @@ class TraceRecorder:
 # One append at request end (never partial mid-request writes), to an
 # append-only traces.jsonl beside the registry, mirrored in a bounded
 # in-memory map so reads never touch the disk after the first.
+#
+# The file is bounded too: once it holds _COMPACT_AT lines it is rewritten
+# with only the traces still kept in memory. Appends stay O(1) and the
+# rewrite happens once per _COMPACT_AT - _LOCAL_MAX requests.
 
 _local_traces: dict[str, dict[str, Any]] = {}
 _LOCAL_MAX = 5_000  # bounded: a long-running compose instance must not grow forever
+_COMPACT_AT = 2 * _LOCAL_MAX
 _LOCAL_FILE = "traces.jsonl"
 _loaded_from: str | None = None
+_file_lines = 0  # lines in the current file, so compaction needs no re-read
 _local_lock = threading.Lock()
 
 
@@ -103,14 +110,16 @@ def _ensure_loaded() -> None:
     Reloaded when INDEX_DIR changes, which is what keeps tests isolated. A
     torn last line after a crash is skipped rather than failing the load.
     """
-    global _loaded_from
+    global _loaded_from, _file_lines
     path = _local_path()
     if _loaded_from == str(path):
         return
     _local_traces.clear()
+    _file_lines = 0
     if path.exists():
         with path.open(encoding="utf-8") as f:
             for line in f:
+                _file_lines += 1
                 try:
                     row = json.loads(line)
                 except json.JSONDecodeError:
@@ -121,7 +130,21 @@ def _ensure_loaded() -> None:
     _loaded_from = str(path)
 
 
+def _compact(path: Path) -> None:
+    """Rewrite the log with only the kept traces. Written to a temp file and
+    swapped in with os.replace, so a crash leaves the old log or the new one,
+    never a truncated file. Caller holds _local_lock."""
+    global _file_lines
+    tmp = path.with_suffix(".jsonl.tmp")
+    with tmp.open("w", encoding="utf-8") as f:
+        for row in _local_traces.values():
+            f.write(json.dumps(row, default=str) + "\n")
+    os.replace(tmp, path)
+    _file_lines = len(_local_traces)
+
+
 def put_trace(record: dict[str, Any]) -> None:
+    global _file_lines
     created = record.get("created_at") or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     record = {**record, "created_at": created}
     with _local_lock:
@@ -133,6 +156,9 @@ def put_trace(record: dict[str, Any]) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as f:
             f.write(json.dumps(record, default=str) + "\n")
+        _file_lines += 1
+        if _file_lines >= _COMPACT_AT:
+            _compact(path)
 
 
 def get_trace(trace_id: str) -> dict[str, Any] | None:
