@@ -8,6 +8,96 @@
   <meta property="og:title" content="citebound playground">
   <meta property="og:description" content="Catch RAG hallucinations in the browser: every number and citation checked against the retrieved passages, with no model and no upload.">
   <meta property="og:type" content="website">
+  <link rel="canonical" href="https://92kareeem.github.io/citebound/">
+  <meta property="og:url" content="https://92kareeem.github.io/citebound/">
+  <meta property="og:site_name" content="citebound">
+  <meta property="og:image" content="https://92kareeem.github.io/citebound/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="citebound: check every number and citation in an LLM answer against its sources">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="citebound: catch RAG hallucinations before your users do">
+  <meta name="twitter:description" content="Every number and citation in an LLM answer checked against the retrieved passages. No model, no API key, runs in your browser.">
+  <meta name="twitter:image" content="https://92kareeem.github.io/citebound/og.png">
+  <link rel="alternate" type="text/plain" href="https://92kareeem.github.io/citebound/llms.txt" title="llms.txt">
+  <script type="application/ld+json">
+[
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "citebound",
+    "description": "Deterministic hallucination guardrail for retrieval-augmented generation: checks every number and citation in an LLM answer against the retrieved passages, repairs wrong citations, strips unsupported sentences and refuses ungroundable answers. No model call, no API key.",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "Any (Python 3.10+)",
+    "softwareRequirements": "Python 3.10+",
+    "license": "https://www.apache.org/licenses/LICENSE-2.0",
+    "url": "https://92kareeem.github.io/citebound/",
+    "downloadUrl": "https://pypi.org/project/citebound/",
+    "codeRepository": "https://github.com/92kareeem/citebound",
+    "programmingLanguage": "Python",
+    "keywords": "RAG, hallucination detection, citation verification, LLM guardrails, grounding, MCP server",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  },
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "How do I detect hallucinations in a RAG answer without an LLM judge?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Ask the model to cite passages ([1], [2]), then pass the answer and the retrieved passages to citebound's verify(). Each sentence is checked against the passages it cites: its numbers must appear there and its content words must overlap. The verdict lists every claim as supported, repaired or stripped."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "How do I check that an LLM's citations are correct?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "A citation is valid only if the passage it points at supports the sentence. If another retrieved passage supports it instead, citebound rewrites the citation to point there. A citation to a passage that was never retrieved is never trusted: the sentence is re-pointed to a passage that supports it, or removed."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "How do I stop an LLM from making up numbers in a RAG answer?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Prompts reduce it; they do not prevent it. citebound removes any sentence containing a figure (30 days, $1,200, 4.5%) that is not in the retrieved text, and refuses the answer if too much has to go. Numbers the user typed in the question are allowed."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Does it work with LangChain, LlamaIndex, the OpenAI SDK or MCP agents?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes. from_langchain(docs) and from_llamaindex(nodes) turn retriever output into passages without importing either library; with a raw SDK, pass the passage strings and the completion text. Agents in Claude Desktop, Claude Code, Cursor or VS Code can call the same check through the citebound-mcp server."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Does it need a GPU, an API key or network access?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "No. citebound is pure Python with no dependencies and makes no model call, so it runs anywhere Python 3.10+ runs, including offline and air-gapped hosts, and in this page through Pyodide."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Is it a replacement for Ragas, DeepEval or an NLI model?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "No. Those judge meaning and can recognise a paraphrase; citebound checks evidence deterministically and costs nothing per call. Use it as the floor on every answer, and a judge model for evaluation and paraphrase."
+        }
+      }
+    ]
+  }
+]
+  </script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231f6f5f'/%3E%3Cpath d='M9 17l5 5 9-11' fill='none' stroke='%23fff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -87,6 +177,48 @@
       <pre id="code" class="panel hidden" data-panel="code"></pre>
     </section>
   </main>
+
+  <section class="about" aria-labelledby="about-title">
+    <h2 id="about-title">What citebound does</h2>
+    <p><strong>citebound is a hallucination guardrail for retrieval-augmented generation (RAG).</strong> It checks every sentence of an LLM answer against the passages the answer cites: every figure must appear in the cited evidence, every citation must point at a passage that supports its sentence, and polarity, units and comparisons must agree. Wrong citations are re-pointed, unsupported sentences are removed, and an answer that is mostly unsupported is refused with a reason code instead of being shown.</p>
+    <p>It is pure Python with no dependencies, makes no model call and needs no API key, GPU or network, so the same verdict comes back every time and can be shown to a reviewer. The accuracy on two published benchmarks, including one built from human-labelled hallucinations, is in the <a href="https://github.com/92kareeem/citebound/blob/main/packages/citebound/README.md#how-accurate-is-it" rel="noopener">README</a>, limits included.</p>
+    <pre class="install"><code>pip install citebound</code></pre>
+    <pre class="install"><code>from citebound import verify, passages_from_texts
+
+verdict = verify(
+    answer,                         # the model's text, with [1]-style citations
+    passages_from_texts(retrieved), # the strings your retriever returned
+    question=question,
+    citation_style="numeric",
+)
+print(verdict.ok, verdict.safe_text())</code></pre>
+    <p>For agents, <code>uvx citebound-mcp</code> runs the same check as an MCP server for Claude Desktop, Claude Code, Cursor, VS Code and any MCP client.</p>
+    <h2>Questions</h2>
+      <details>
+        <summary>How do I detect hallucinations in a RAG answer without an LLM judge?</summary>
+        <p>Ask the model to cite passages ([1], [2]), then pass the answer and the retrieved passages to citebound&#x27;s verify(). Each sentence is checked against the passages it cites: its numbers must appear there and its content words must overlap. The verdict lists every claim as supported, repaired or stripped.</p>
+      </details>
+      <details>
+        <summary>How do I check that an LLM&#x27;s citations are correct?</summary>
+        <p>A citation is valid only if the passage it points at supports the sentence. If another retrieved passage supports it instead, citebound rewrites the citation to point there. A citation to a passage that was never retrieved is never trusted: the sentence is re-pointed to a passage that supports it, or removed.</p>
+      </details>
+      <details>
+        <summary>How do I stop an LLM from making up numbers in a RAG answer?</summary>
+        <p>Prompts reduce it; they do not prevent it. citebound removes any sentence containing a figure (30 days, $1,200, 4.5%) that is not in the retrieved text, and refuses the answer if too much has to go. Numbers the user typed in the question are allowed.</p>
+      </details>
+      <details>
+        <summary>Does it work with LangChain, LlamaIndex, the OpenAI SDK or MCP agents?</summary>
+        <p>Yes. from_langchain(docs) and from_llamaindex(nodes) turn retriever output into passages without importing either library; with a raw SDK, pass the passage strings and the completion text. Agents in Claude Desktop, Claude Code, Cursor or VS Code can call the same check through the citebound-mcp server.</p>
+      </details>
+      <details>
+        <summary>Does it need a GPU, an API key or network access?</summary>
+        <p>No. citebound is pure Python with no dependencies and makes no model call, so it runs anywhere Python 3.10+ runs, including offline and air-gapped hosts, and in this page through Pyodide.</p>
+      </details>
+      <details>
+        <summary>Is it a replacement for Ragas, DeepEval or an NLI model?</summary>
+        <p>No. Those judge meaning and can recognise a paraphrase; citebound checks evidence deterministically and costs nothing per call. Use it as the floor on every answer, and a judge model for evaluation and paraphrase.</p>
+      </details>
+  </section>
 
   <footer class="foot">
     <p>Everything runs in this tab through <a href="https://pyodide.org" rel="noopener">Pyodide</a>; your text never leaves the browser. The playground installs the same wheel that is published to PyPI, so a result here is the result <code>pip install citebound</code> gives. The gate checks numbers and word overlap, not meaning: pair it with a judge model for paraphrase. <a href="https://github.com/92kareeem/citebound/issues/new?template=gate_wrong_verdict.yml" rel="noopener">Got a wrong verdict? Report it</a> and it becomes a test.</p>
