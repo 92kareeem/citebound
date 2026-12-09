@@ -146,6 +146,27 @@ def test_traces_survive_a_restart(api: Any, monkeypatch) -> None:
     assert api.get(f"/v1/traces/{trace_id}", headers=DEMO).status_code == 200
 
 
+def test_the_trace_log_on_disk_stays_bounded(offline_env: Any, monkeypatch) -> None:
+    """Memory keeps the newest _LOCAL_MAX traces; the file must not keep the
+    rest forever. It is compacted to the kept set, which a restart reloads."""
+    from app.config import get_settings
+    from app.observability import tracing
+
+    monkeypatch.setattr(tracing, "_LOCAL_MAX", 3)
+    monkeypatch.setattr(tracing, "_COMPACT_AT", 6)
+    for i in range(20):
+        tracing.put_trace({"trace_id": f"t{i}", "user_id": "u", "steps": []})
+
+    log = get_settings().index_dir / "traces.jsonl"
+    lines = log.read_text(encoding="utf-8").splitlines()
+    assert len(lines) < 6
+    assert not log.with_suffix(".jsonl.tmp").exists()
+
+    tracing.reset_local()  # restart: the compacted file still has the newest traces
+    assert [t["trace_id"] for t in tracing.list_traces(3)] == ["t19", "t18", "t17"]
+    assert tracing.get_trace("t0") is None
+
+
 # --------------------------------------------------------------- the ratchet
 
 
