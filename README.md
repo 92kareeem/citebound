@@ -2,120 +2,333 @@
 
 # Citebound
 
-### Every claim bound to the passage it cites.
+### Stop RAG hallucinations. Verify every citation and every number in an LLM answer before your users see it.
 
-**Citebound is the verification layer for LLM answers.** It checks each sentence a model produces against the evidence that sentence cites, repairs citations that point at the wrong source, strips claims the evidence does not carry, and refuses what it cannot ground — deterministically, with no model call, no API key and no network.
+**Citebound is a deterministic hallucination guardrail for retrieval-augmented generation (RAG) and AI agents.** It checks each sentence an LLM writes against the passage that sentence cites, **re-points citations** that point at the wrong source, **strips claims** the evidence doesn't support, and **refuses answers** it can't ground. It needs no model call, no API key, no GPU, and no network, and it gives the same verdict on every run.
 
-[Quickstart](#quickstart-30-seconds) · [How accurate is it](#how-accurate-is-it-really) · [MCP server](#use-it-from-an-agent) · [Benchmarks](#the-benchmarks) · [Reference platform](#the-reference-platform) · [Decisions](#architecture-decisions)
+**Python library** (`pip install citebound`) · **MCP server** (`uvx citebound-mcp`) · **Works with** LangChain · LlamaIndex · LangGraph · OpenAI · Anthropic · Claude · Cursor · VS Code
 
-[![PyPI](https://img.shields.io/pypi/v/citebound?label=citebound)](https://pypi.org/project/citebound/)
-[![MCP server](https://img.shields.io/pypi/v/citebound-mcp?label=citebound-mcp)](https://pypi.org/project/citebound-mcp/)
-[![License: Apache-2.0](https://img.shields.io/badge/library-Apache--2.0-blue.svg)](packages/citebound/LICENSE)
-[![No API key](https://img.shields.io/badge/API%20key-not%20required-success)](#quickstart-30-seconds)
+[![PyPI](https://img.shields.io/pypi/v/citebound?label=citebound&color=0f766e)](https://pypi.org/project/citebound/)
+[![MCP server](https://img.shields.io/pypi/v/citebound-mcp?label=citebound-mcp&color=6f42c1)](https://pypi.org/project/citebound-mcp/)
+[![Downloads](https://img.shields.io/pypi/dm/citebound?label=downloads&color=10b981)](https://pypi.org/project/citebound/)
+[![Python](https://img.shields.io/pypi/pyversions/citebound)](https://pypi.org/project/citebound/)
+[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-io.github.92kareeem%2Fcitebound-6f42c1)](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.92kareeem/citebound)
+[![Framework compatibility](https://github.com/92kareeem/citebound/actions/workflows/mcp-compat.yml/badge.svg)](https://github.com/92kareeem/citebound/actions/workflows/mcp-compat.yml)
 [![Zero dependencies](https://img.shields.io/badge/dependencies-zero-success)](packages/citebound/pyproject.toml)
+[![No API key](https://img.shields.io/badge/API%20key-not%20required-success)](#quickstart)
+[![License: Apache-2.0](https://img.shields.io/badge/library-Apache--2.0-blue.svg)](packages/citebound/LICENSE)
+[![GitHub stars](https://img.shields.io/github/stars/92kareeem/citebound?style=social)](https://github.com/92kareeem/citebound)
 
-**[Try it in your browser →](https://92kareeem.github.io/citebound/)** Nothing is uploaded; the library runs locally in WebAssembly.
+### **[🧪 Try it in your browser →](https://92kareeem.github.io/citebound/)**
+<sub>The real library runs locally in WebAssembly. Nothing you paste is uploaded.</sub>
+
+[Quickstart](#quickstart) · [How it works](#how-it-works) · [Integrations](#integrations) · [MCP server](#mcp-server-for-claude-cursor-vs-code-and-any-agent) · [Accuracy](#how-accurate-is-it-really) · [Comparison](#citebound-vs-llm-judges-classifiers-and-guardrail-frameworks) · [FAQ](#faq) · [Reference platform](#the-reference-platform)
 
 </div>
 
 ---
 
-## The problem
+## What it does, in one diff
 
-A language model given retrieved documents will still produce a fluent, confident, well-cited sentence that the documents do not support. It will quote a number that appears nowhere. It will attach `[2]` to a claim that passage 2 contradicts. It will answer a question the evidence cannot answer, because answering is what it was trained to do.
+Your retriever returned two passages:
 
-Every popular mitigation asks a second model whether the first model was lying. That is useful and it is also another thing that can hallucinate, cost money, add latency, and quietly drift between releases.
+> **[1]** Customers may request a refund within 30 days of purchase.
+> **[2]** Refund requests above 500 USD require manager approval.
 
-**Citebound asks a different question.** Not "is this claim true?" — a question no library can answer — but "does the passage this sentence cites actually contain what the sentence asserts?" That question has a deterministic answer, and a deterministic answer can be enforced, reproduced, tested in CI, and shown to an auditor.
+Your LLM wrote an answer. Citebound fixed it before it shipped:
 
-```python
+```diff
+- Customers can get a refund within 30 days [1]. Requests above 500 USD need manager approval [1]. Refunds are processed in 2 business days [2].
++ Customers can get a refund within 30 days [1]. Requests above 500 USD need manager approval [2].
+```
+
+- ✅ **Kept** the first sentence: "30 days" is in passage 1.
+- 🔁 **Repaired** the second sentence: it cited `[1]`, but only `[2]` supports it, so a reader who clicks the citation now lands on the right text.
+- ✂️ **Stripped** the third sentence: "2 business days" appears in no passage. The model made it up.
+
+An LLM judge would have *scored* this answer. Citebound **fixed it**, with no model call, in well under a millisecond.
+
+---
+
+## Use Citebound when
+
+- your **RAG chatbot or document assistant makes up numbers**: prices, dates, limits, or percentages that aren't in your documents;
+- your model **cites the wrong source**, so a user who clicks `[2]` reads a passage that says nothing of the kind;
+- you need answers that are **grounded or refused**, not a faithfulness score you then have to put a threshold on;
+- you want a **fast, deterministic check in CI** over a golden set of answers, with no judge model to pay for or keep stable;
+- you work in a **regulated domain** (legal, finance, healthcare, insurance, HR policy) and have to show **which passage each sentence came from**;
+- your **AI agent** answers from files, a vector store, or search results, and should check its own answer before replying.
+
+---
+
+## Quickstart
+
+```bash
 pip install citebound
 ```
 
 ```python
 from citebound import verify, passages_from_texts
 
-passages = passages_from_texts(["Customers may request a refund within 30 days."])
+passages = passages_from_texts([
+    "Customers may request a refund within 30 days of purchase.",
+    "Refund requests above 500 USD require manager approval.",
+])
 
-v = verify("Refunds are available within 90 days [1].", passages, citation_style="numeric")
-v.ok                                 # False
-v.claims[0].status                   # ClaimStatus.STRIPPED
-v.claims[0].unsupported_numbers      # ('90',) — the figure appears in no cited passage
-v.safe_text()                        # refusal prose from a reason code, never the rejected draft
+answer = (
+    "Customers can get a refund within 30 days [1]. "
+    "Requests above 500 USD need manager approval [1]. "
+    "Refunds are processed in 2 business days [2]."
+)
+
+v = verify(answer, passages, citation_style="numeric")
+
+v.ok                  # True: 2 of 3 claims survive, under the 50% strip limit
+v.answer              # "Customers can get a refund within 30 days [1]. Requests above 500 USD need manager approval [2]."
+v.repaired_citations  # 1
+v.stripped            # the "2 business days" claim
+v.claims              # per sentence: supported | repaired | stripped, and why
+v.safe_text()         # the verified answer, or refusal prose if v.ok is False
 ```
 
-No model was called. The same input will give the same answer next year.
+**Requirements:** Python 3.10+. **Zero dependencies.** The library uses only the standard library, so it installs anywhere Python runs: AWS Lambda, Docker, air-gapped servers, even the browser.
+
+Most RAG prompts need **no changes**, because Citebound reads the `[1]`, `[2]` citations they already emit. Tag-style citations (`[chunk:a1b2]`) work too.
 
 ---
 
-## Quickstart, 30 seconds
+## How it works
 
-```bash
-pip install citebound
+```mermaid
+flowchart LR
+  A["LLM answer with [n] citations"] --> B["1. Resolve citations"]
+  B --> C["2. Check each claim<br/>figures · word overlap · polarity · units"]
+  C -->|cited passage supports it| D["Keep"]
+  C -->|a different passage supports it| E["3. Re-point citation"]
+  C -->|no passage supports it| F["Strip sentence"]
+  D --> G{"4. Too much stripped?"}
+  E --> G
+  F --> G
+  G -->|no| H["✅ Verified answer"]
+  G -->|yes| I["⛔ Refusal with reason code"]
 ```
+
+Four steps run on every answer:
+
+1. **Resolve citations.** `[1]` must point at a passage that was actually retrieved. A citation to a passage that doesn't exist becomes `missing-1` instead of being silently dropped.
+2. **Check each claim against the passage it cites.**
+   - Content-word overlap must clear a floor (25% by default).
+   - Every figure in the claim must appear in the cited evidence.
+   - Polarity must agree: negation, modality (`must` vs `may`), comparison direction (`above` vs `below`), time order (`before` vs `after`), and quantifier strength.
+   - Figures are bound to their units, so "30 days" can't support "30 months".
+3. **Repair what can be repaired.** If a *different* retrieved passage supports the claim, the citation is re-pointed there instead of the claim being deleted. A wrong pointer is a formatting failure, not a lie.
+4. **Strip, then refuse.** Unsupported sentences are removed. If more than half the claims are removed (configurable), the whole answer is refused with a reason code. The refusal **never includes the rejected draft**, because that draft is exactly the text the system just decided it couldn't stand behind.
+
+**Details from real production failures, each one covered by a test:**
+
+| Situation | What Citebound does |
+|---|---|
+| The user's question contains a number ("is 20 days inside the window?") | Restating it isn't treated as fabrication |
+| One sentence cites `[1][2][3]` after a summary | It's checked against all three passages together, but keeps only the citations it actually relies on |
+| List markers (`1.`), lead-ins ("The main ones are:") | These aren't treated as claims |
+| `【1】`, `[ chunk: id ]`, full-width brackets | Read as citations. `[sic]` isn't |
+| `1,200` vs `1200` | Treated as the same number |
+| The model replies `INSUFFICIENT_CONTEXT` | Passed through as a proper refusal (`INSUFFICIENT_EVIDENCE`) |
+| The answer contains no parseable citations | Fails closed |
+
+---
+
+## Integrations
+
+### LangChain
 
 ```python
 from citebound import verify, from_langchain
 
-passages = from_langchain(retriever.invoke(question))   # or from_llamaindex(...), or plain strings
-v = verify(llm_answer, passages, question, citation_style="numeric")
+docs = retriever.invoke(question)                 # list[Document]
+answer = chain.invoke({"question": question, "context": docs})
 
-v.ok            # every figure is in the evidence and every citation points where it claims
-v.answer        # the supported sentences, re-cited, with fabricated claims removed
-v.claims        # per claim: supported | repaired | stripped, and why
-v.safe_text()   # the answer, or refusal prose if too much was stripped
+v = verify(answer, from_langchain(docs), question, citation_style="numeric")
+print(v.safe_text())
 ```
 
-Most RAG prompts need no change at all, because Citebound reads the `[1]`, `[2]`
-citations they already emit. Tag style (`[chunk:a1b2]`) works too.
+### LlamaIndex
 
-**In CI, or a shell pipeline:**
+```python
+from citebound import verify, from_llamaindex
+
+nodes = retriever.retrieve(question)              # list[NodeWithScore]
+v = verify(llm_answer, from_llamaindex(nodes), question, citation_style="numeric")
+```
+
+The adapters are duck-typed: Citebound imports **neither** library, so it never pins your LangChain or LlamaIndex version.
+
+### OpenAI SDK
+
+```python
+from openai import OpenAI
+from citebound import verify, passages_from_texts
+
+client = OpenAI()
+docs = my_retriever(question)                     # list[str]
+context = "\n\n".join(f"[{i}] {d}" for i, d in enumerate(docs, 1))
+
+resp = client.chat.completions.create(
+    model=MODEL,
+    messages=[
+        {"role": "system", "content": CITE_PROMPT},   # see "The prompt" below
+        {"role": "user", "content": f"{context}\n\nQuestion: {question}"},
+    ],
+)
+
+v = verify(resp.choices[0].message.content, passages_from_texts(docs), question, citation_style="numeric")
+print(v.safe_text())
+```
+
+### Anthropic SDK (Claude)
+
+```python
+import anthropic
+from citebound import verify, passages_from_texts
+
+client = anthropic.Anthropic()
+docs = my_retriever(question)
+context = "\n\n".join(f"[{i}] {d}" for i, d in enumerate(docs, 1))
+
+msg = client.messages.create(
+    model=MODEL,
+    max_tokens=1024,
+    system=CITE_PROMPT,
+    messages=[{"role": "user", "content": f"{context}\n\nQuestion: {question}"}],
+)
+
+v = verify(msg.content[0].text, passages_from_texts(docs), question, citation_style="numeric")
+```
+
+### LangGraph: as the last node before the user
+
+```python
+from citebound import verify
+
+def grounding_gate(state):
+    v = verify(state["draft"], state["passages"], state["question"], citation_style="numeric")
+    return {"answer": v.safe_text(), "grounded": v.ok, "verdict": v}
+
+graph.add_node("grounding_gate", grounding_gate)
+graph.add_edge("synthesizer", "grounding_gate")
+```
+
+### Your own retriever
+
+```python
+from citebound import Passage
+
+passages = [
+    Passage(text=row.text, id=row.id, source=row.url, section="Policy > Refunds", page=4)
+    for row in rows
+]
+```
+
+A `Passage` needs only `text`. `section` (a heading path) is counted as evidence, and `source` and `page` are carried into the verdict for display.
+
+### The prompt: make answers checkable
+
+Citebound can only verify what's cited. Add this to any answer-from-documents step:
+
+```text
+Answer only from the numbered passages.
+Cite every sentence with the passage it comes from, as [n].
+Copy numbers, dates and amounts exactly as they appear in the passages.
+If the passages do not answer the question, reply exactly: INSUFFICIENT_CONTEXT
+```
+
+### CI: a hallucination regression test
+
+**CLI** (exit code `0` = verified, `1` = not verified):
 
 ```bash
-echo "Refunds take 90 days [1]." | citebound check --passages passages.json --numeric
-# exit 1, and it tells you which figure was invented
+citebound check --answer answer.txt --passages passages.json --numeric
+echo "Refunds take 90 days [1]." | citebound check --passages passages.json --numeric --json
 ```
 
-Python 3.10+. Zero dependencies — the whole library is standard library only,
-so it installs in a Lambda, a container, an air-gapped box or a browser.
+**GitHub Actions:**
+
+```yaml
+- run: pip install citebound
+- run: citebound check --answer evals/answer.txt --passages evals/passages.json --numeric
+```
+
+**pytest over a golden set:**
+
+```python
+import json, pathlib, pytest
+from citebound import verify, passages_from_texts
+
+CASES = [json.loads(line) for line in pathlib.Path("golden.jsonl").read_text().splitlines()]
+
+@pytest.mark.parametrize("case", CASES)
+def test_answer_is_grounded(case):
+    v = verify(case["answer"], passages_from_texts(case["passages"]),
+               case.get("question", ""), citation_style="numeric")
+    assert v.ok, v.stripped
+```
 
 ---
 
-## Use it from an agent
+## MCP server for Claude, Cursor, VS Code and any agent
 
-`citebound-mcp` puts the same check behind one MCP tool, so an agent can verify
-its own answer before showing it to anyone.
+`citebound-mcp` puts the same check behind one MCP tool, `verify_answer`, so **an agent can fact-check its own answer against its sources before replying.** It runs locally over stdio, with no model, no network, and no API key. Nothing you verify leaves your machine.
+
+[![Install in Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=citebound&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJjaXRlYm91bmQtbWNwIl19)
+[![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_citebound-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white)](https://insiders.vscode.dev/redirect/mcp/install?name=citebound&config=%7B%22command%22%3A%22uvx%22%2C%22args%22%3A%5B%22citebound-mcp%22%5D%7D)
+
+**One command** (requires [`uv`](https://docs.astral.sh/uv/)):
 
 ```bash
-uvx citebound-mcp
+claude mcp add --scope user citebound -- uvx citebound-mcp   # Claude Code
+codex mcp add citebound -- uvx citebound-mcp                 # OpenAI Codex CLI
+gemini mcp add citebound uvx citebound-mcp                   # Gemini CLI
 ```
 
-```jsonc
+**One JSON block** for config-file clients:
+
+```json
 {
   "mcpServers": {
     "citebound": { "command": "uvx", "args": ["citebound-mcp"] }
   }
 }
-
 ```
 
-Works with Claude Desktop, Claude Code, Cursor, VS Code, Windsurf, Cline, Zed,
-OpenAI Agents SDK, Pydantic AI, LangChain and anything else that speaks MCP —
-proven by a nightly compatibility matrix, not by assertion. One-click install
-links and per-client configuration are in the
-[server README](packages/citebound-mcp/README.md). Listed in the official MCP
-registry as `io.github.92kareeem/citebound`.
+| Client | Where the block goes |
+|---|---|
+| Claude Desktop | `claude_desktop_config.json` (Settings → Developer → Edit Config) |
+| Cursor | `.cursor/mcp.json` or `~/.cursor/mcp.json` |
+| Windsurf | `~/.codeium/windsurf/mcp_config.json` |
+| VS Code (Copilot agent mode) | `.vscode/mcp.json`, using the key `servers` instead of `mcpServers` |
+| Cline, Roo Code, LM Studio, Zed, Goose, Continue, JetBrains AI | Same `command` and `args` in each client's MCP settings |
 
-Because it needs no API key and makes no network call, it is safe to give an
-agent that handles documents you cannot send anywhere.
+**Over HTTP** (Docker, shared dev boxes, remote agents):
 
-<a href="https://mcprush.com/to/sentinel-proof-mcp"><img width="380" height="200" src="https://mcprush.com/badge/sentinel-proof-mcp/card.svg" alt="Citebound MCP server" loading="lazy" /></a>
+```bash
+uvx citebound-mcp --transport streamable-http --host 0.0.0.0 --port 8765   # → http://<host>:8765/mcp
+```
+
+**From agent frameworks:** the OpenAI Agents SDK, LangChain/LangGraph (`langchain-mcp-adapters`), and Pydantic AI are **tested nightly in CI** against their latest releases, along with the official MCP Inspector. Google ADK, LlamaIndex, CrewAI, AutoGen, Semantic Kernel, Mastra, Vercel AI SDK, and n8n all have MCP clients that accept the same `command` and `args`. Examples are in the [server README](packages/citebound-mcp/README.md).
+
+**What the agent gets:**
+
+- the `verify_answer` tool, which returns `ok`, `safe_text`, a one-line `summary`, and per-claim verdicts;
+- the `cite_for_verification` prompt, which tells the model how to draft checkable answers;
+- the `citebound://about` resource.
+
+Listed in the **[official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.92kareeem/citebound)** as `io.github.92kareeem/citebound`.
+
 ---
 
 ## How accurate is it, really
 
-Two benchmarks ship in this repository and both run in CI. The second one is
-the one that matters, and it is the one most verification tools do not publish.
+Two benchmarks ship in this repository, and both run in CI. The second one matters more, and it's the kind most verification tools don't publish.
 
 | Metric | Hand-written, 52 pairs | **Derived from RAGTruth, 134 pairs** |
 |---|---|---|
@@ -123,94 +336,141 @@ the one that matters, and it is the one most verification tools do not publish.
 | Wrong claims caught | 34 of 51 | 39 of 134 |
 | Right claims dropped | 5 of 53 | 20 of 134 |
 
-The hand-written set changes one operator or one unit at a time, so it says
-precisely which failures the gate can see. The derived set is built from
-[RAGTruth](https://arxiv.org/abs/2401.00396)'s human-labelled hallucination
-spans — every sentence written by a production model and judged by somebody
-other than us — so it says how much of the real problem that reaches.
+- **The hand-written set** changes one operator or one unit at a time. It shows exactly which kinds of failure the gate can see.
+- **The derived set** is built from [RAGTruth](https://arxiv.org/abs/2401.00396)'s human-labelled hallucination spans. Every sentence was written by a production model and judged by someone other than us, so it shows how much of the real-world problem the gate reaches.
 
-**Read 24% as the share of real hallucinations a deterministic layer catches on
-its own. It is not a detection rate, and the gap between the two columns is the
-honest measure of this approach's limit.** A lexical gate sees a flipped
-operator and an invented figure. It does not see a paraphrase, or a fabrication
-phrased in the source's own vocabulary. That is what a judge or an NLI model is
-for, and Citebound is the floor underneath one rather than a replacement for it.
+**Read 24% as the share of real hallucinations a deterministic layer catches on its own, not as a detection rate.** The gap between the two columns is the honest limit of this approach. A lexical gate sees a flipped operator and an invented figure. It doesn't see a paraphrase, or a fabrication phrased in the source's own words. That's what a judge or NLI model is for, and Citebound is the **floor underneath one**, not a replacement.
 
-Pair accuracy is used because one-sided metrics are trivially gamed: a verifier
-that refuses everything has no false accepts and is useless. You score a pair
-only by rejecting the bad claim **and** keeping its near-identical good twin.
-Refusing everything scores zero. Accepting everything scores zero.
+**Why pair accuracy?** One-sided metrics are easy to game: a verifier that refuses everything never wrongly accepts anything, and it's useless. With pair accuracy, you score only by rejecting the bad claim **and** keeping its near-identical good twin. Refusing everything scores zero, and so does accepting everything.
 
----
+**Where it's strong:**
+- fabricated figures
+- citation repair
+- number formatting
+- negation and modality
+- reversed comparisons and time order
+- figures quoted with the wrong unit
 
-## Why not just use an LLM judge
-
-Use both — they answer different questions. This is where each one belongs:
-
-| | LLM-as-judge (Ragas, DeepEval) | Hallucination classifier (NLI) | **Citebound** |
-|---|---|---|---|
-| **Decides** | is this faithful, 0–1 | does the passage entail this | does the cited passage *contain* this |
-| Cost per answer | tokens, every time | a GPU or a hosted call | none |
-| Latency | hundreds of ms to seconds | tens to hundreds of ms | sub-millisecond |
-| Can it hallucinate | yes | it can be wrong, not inventive | **no: no model** |
-| Same answer twice | not guaranteed | yes | **yes, forever** |
-| Repairs the answer | no, it scores | no, it flags | **yes: re-cites, strips, refuses** |
-| Offline / air-gapped | rarely | with a local model | **always** |
-| Catches a paraphrase | yes | yes | **no** — its real limit |
-| Catches an invented number | sometimes | sometimes | **always** |
-
-A judge tells you how you did, after the fact, on a sample. Citebound decides
-what the user is allowed to see, on every answer, and tells you exactly why.
-Scoring and enforcing are not the same job.
-
----
-
-## What it actually does
-
-Four things, in order, to every answer:
-
-1. **Resolve citations.** `[1]` must point at a passage that was really retrieved. A citation to a passage that does not exist becomes `missing-1` rather than being silently dropped.
-2. **Check the claim against the passage it cites.** Content-word overlap must clear a floor, every figure in the claim must appear in the cited evidence, and polarity must agree — negation, modality (`must` vs `may`), comparison direction (`above` vs `below`), time order (`before` vs `after`) and quantifier strength. A figure is bound to the unit it was quoted with, so "30 days" cannot support "30 months".
-3. **Repair what is repairable.** If the claim is supported by a *different* retrieved passage, the citation is re-pointed there instead of the claim being destroyed. Wrong pointers are a formatting failure, not a lie.
-4. **Strip, then refuse.** Unsupported sentences are removed. If too much of the answer was removed, the whole answer is refused with a reason code — and the refusal **never carries the draft it rejected**, because that draft is the one text the system just decided it could not stand behind.
-
-Every verdict is inspectable: `v.claims` gives per-claim status and the reason,
-and `provenance_hash` lets a reader recompute a SHA-256 and confirm a quote is
-the exact span of the indexed file.
-
----
-
-## The benchmarks
+**Where it's weak:**
+- paraphrase below the word-overlap floor
+- missing information phrased in the source's own vocabulary
 
 ```bash
 cd packages/citebound
-python benchmark/run.py                           # hand-written, 52 pairs, 16 failure classes
-python benchmark/run.py --dir benchmark/derived    # 134 pairs from RAGTruth's human labels
-python benchmark/run.py --check                    # fail if any class or pinned case regressed
+python benchmark/run.py                          # hand-written: 52 pairs, 16 failure classes
+python benchmark/run.py --dir benchmark/derived  # 134 pairs from RAGTruth's human labels
+python benchmark/run.py --check                  # fail if any class or pinned case regressed
 ```
 
-Both run in under a second, with no model and no network. Both are enforced in
-CI against a reviewed baseline that pins each individual case by content hash,
-so a class-level improvement can never hide a case that regressed.
-
-`cases.jsonl` is plain JSONL in both sets, so **any other verifier can be scored
-on identical inputs.** If you build something that beats these numbers, the
-comparison is available and we would like to see it.
-
-The derived set earns its keep immediately: of its 23 false refusals, nine turn
-out not to be grounding failures at all but sentences *about* the evidence
-("the passages do not provide…"), two of which are the model correctly
-declining to answer. No hand-written suite would have found that.
+Both run in under a second, with no model and no network. In CI, each individual case is pinned by content hash against a reviewed baseline, so an improvement in one class can never hide a regression in a single case. `cases.jsonl` is plain JSONL, so **you can score any other verifier on identical inputs.** If yours beats these numbers, we'd like to see it.
 
 [Benchmark method, limits and label disagreements →](packages/citebound/benchmark/README.md)
 
 ---
 
+## Citebound vs LLM judges, classifiers and guardrail frameworks
+
+Most hallucination tooling **measures**: it returns a score. Citebound **enforces**: it edits the answer and decides whether it ships. They complement each other, and the strongest setup uses both.
+
+| | LLM-as-judge (Ragas, DeepEval) | Hallucination classifiers (HHEM, Lynx, LettuceDetect) | Guardrail frameworks (NeMo Guardrails, Guardrails AI) | **Citebound** |
+|---|---|---|---|---|
+| **Typical use** | Offline pipeline evaluation | Detection and monitoring | Policy rails around the model | **Last step before the user sees an answer** |
+| **Needs a model** | Yes, one call per answer | Yes, local or hosted | Usually, for fact checks | **No** |
+| **Output** | A score | A score or labelled spans | Pass, fail, or reask | **Per-sentence verdict + fixed answer** |
+| **Changes the answer** | No | No | Sometimes, by reasking | **Yes: re-cites, strips, refuses** |
+| **Same answer twice** | Not guaranteed | Yes | Depends | **Yes, always** |
+| **Latency** | Hundreds of ms to seconds | Tens to hundreds of ms | Varies | **Sub-millisecond** |
+| **Offline / air-gapped** | Rarely | With a local model | Varies | **Always** |
+| **Catches paraphrase** | Yes | Yes | Varies | **No.** This is its real limit |
+| **Catches an invented number** | Sometimes | Sometimes | Sometimes | **Always** |
+
+A judge tells you how you did, after the fact, on a sample. Citebound decides **what the user is allowed to see, on every answer**, and tells you exactly why.
+
+---
+
+## API reference
+
+```python
+verify(answer, passages, question="", *, citation_style="tag",
+       max_stripped_ratio=0.5, min_lexical_overlap=0.25) -> Verdict
+```
+
+| `Verdict` field | Meaning |
+|---|---|
+| `ok` | `True` if the answer may be shown |
+| `answer` | Verified text: supported sentences, re-cited. Empty if refused |
+| `claims` | Each with `text`, `status`, `cited`, `supported_by`, `unsupported_numbers` |
+| `passed` / `stripped` | Claims kept / claims removed |
+| `repaired_citations` | Number of citations re-pointed |
+| `stripped_ratio` | Fraction of claims removed |
+| `refusal`, `is_refusal` | Reason code (`UNVERIFIABLE_ANSWER`, `INSUFFICIENT_EVIDENCE`) |
+| `safe_text()` | The verified answer, or refusal prose that never leaks the draft |
+
+**Citation styles:**
+
+| `citation_style` | The model writes | Maps to |
+|---|---|---|
+| `"numeric"` | `[1]`, `[2, 3]`, `[1][2]` | 1-based position in `passages` |
+| `"tag"` (default) | `[chunk:<id>]` | `Passage.id` |
+
+**Other exports:** `Passage`, `passages_from_texts`, `from_langchain`, `from_llamaindex`, `provenance_hash`, `check_provenance`, `document_sha256`, `normalize_citations`, `strip_citations`, `RefusalReason`, `refusal_text`, `is_refusal`.
+
+### Provenance a reader can verify
+
+Give a passage its span and the source file's checksum, and it gets a hash anyone can recompute, in any language:
+
+```python
+p = Passage(text=quote, document_sha256=sha, char_start=120, char_end=410).with_provenance()
+p.provenance_hash   # sha256(f"{sha}|120|410|{quote}")
+```
+
+Publish the hash with the citation. Anyone who holds the file can prove the quote is that exact span of that exact file, **without trusting your server**.
+
+---
+
+## FAQ
+
+### How do I detect hallucinations in a RAG answer without an LLM judge?
+Ask the model to cite passages as `[1]`, `[2]`, then pass the answer and the retrieved passages to `verify()`. Each sentence is checked against the passages it cites: its numbers must appear there, its content words must overlap, and its polarity must agree. The verdict marks every claim as supported, repaired, or stripped.
+
+### How do I check that an LLM's citations are correct?
+Use the same call. A citation is valid only if the passage it points at supports the sentence. If another retrieved passage supports it instead, the citation is rewritten (`v.repaired_citations` counts these). A citation to a passage that was never retrieved (`[9]` when there are three) is never trusted.
+
+### How do I stop my LLM from making up numbers?
+Prompts reduce invented numbers but don't prevent them. `verify()` removes any sentence containing a figure (`30 days`, `$1,200`, `4.5%`) that isn't in the retrieved text, and refuses the whole answer if too much has to go. Numbers the user typed in the question are allowed.
+
+### Does it work with LangChain, LlamaIndex, LangGraph, or the OpenAI and Anthropic SDKs?
+Yes. `from_langchain()` and `from_llamaindex()` convert retriever output without importing either library. With a raw SDK, pass the passage strings to `passages_from_texts()`. See [Integrations](#integrations).
+
+### Does it need a GPU, an API key, or network access?
+No. It's pure-Python string processing with zero dependencies. It runs on AWS Lambda, in air-gapped environments, and in the browser.
+
+### Is it fast enough to run on every request?
+Yes. It takes sub-millisecond time per answer with no model call, so you can run it on **every** answer rather than a sample.
+
+### Does it replace Ragas, DeepEval, or an NLI model?
+No. Those judge *meaning*. Citebound checks *evidence*. Run them for evaluation and for catching paraphrase, and run Citebound on every answer as the deterministic floor.
+
+### What happens when an answer can't be verified?
+`v.ok` is `False`, `v.answer` is empty, and `v.refusal` gives the reason (`UNVERIFIABLE_ANSWER` or `INSUFFICIENT_EVIDENCE`). `v.safe_text()` returns refusal prose that never leaks the unverified draft.
+
+### My model doesn't cite. Will it work?
+Not yet. With nothing cited there's nothing to check, and Citebound fails closed. Add [the prompt above](#the-prompt-make-answers-checkable), or the MCP server's `cite_for_verification` prompt.
+
+### Does it work in languages other than English?
+Number and citation checks work in any language. The word-overlap and polarity checks are English-only for now. Contributions are welcome.
+
+### Can I use it in a commercial product?
+Yes. The `citebound` library and the `citebound-mcp` server are **Apache-2.0**. Only the optional reference platform is AGPL-3.0.
+
+### Was this called `sentinel-proof`?
+Yes. It was renamed in 0.2.0 because "Sentinel" collides with Microsoft Sentinel and HashiCorp Sentinel. The old packages have a final shim release, so pinned installs keep working. To migrate, change `from sentinel_proof import verify` to `from citebound import verify`. Nothing else changes.
+
+---
+
 ## The reference platform
 
-The gate did not come from a whiteboard. It was extracted from a working
-agentic RAG system, which is still here, still runs, and is how each guard gets
-exercised against real documents before it ships.
+The gate didn't come from a whiteboard. It was extracted from a working **self-healing agentic RAG system**, which still lives in this repo. Every guard is exercised there against real documents before it ships.
 
 ```bash
 git clone https://github.com/92kareeem/citebound.git
@@ -219,28 +479,12 @@ cp .env.example .env          # optional: a free Groq key from console.groq.com
 docker compose up --build     # then open http://localhost:5173
 ```
 
-Click **Chaos demo** and run five attacks — prompt injection, PII leak, a
-planted hallucination, an out-of-scope question, budget exhaustion — and watch
-which layer stops each one. Ask a question it cannot answer and it refuses;
-open **Control plane → Corpus gaps**, upload the missing document, and the same
-question is re-asked and answers. Click any citation and your browser
-recomputes its SHA-256 against the indexed file.
-
-What the platform adds around the gate: hybrid retrieval (FAISS + BM25 with
-reciprocal rank fusion), a LangGraph pipeline with an LLM critic in front of
-the gate, access control enforced *before* scoring so forbidden passages are
-never ranked, hard token and deadline caps inside every provider call, a
-verified-answer cache keyed by index version, a casebook that turns refusals
-into a ranked work list for whoever owns the documents, and a regression
-ratchet that turns a reported mistake into a test CI enforces forever.
-
-It is licensed AGPL-3.0, separately from the Apache-2.0 library, and documented
-in the [system guide](docs/CITEBOUND_SYSTEM_GUIDE.md) and the
-[learning path](docs/LEARNING_PATH.md) — ten checkpoints, each with an offline
-exercise, for reading the codebase from scratch.
+- **Chaos demo:** run five attacks (prompt injection, PII leak, planted hallucination, out-of-scope question, budget exhaustion) and see which layer stops each one.
+- **Self-healing:** ask something it can't answer and it refuses. Then open **Control plane → Corpus gaps**, upload the missing document, and the same question is re-asked and answered.
+- **Verifiable citations:** click any citation and your browser recomputes its SHA-256 against the indexed file.
 
 <details>
-<summary><strong>Platform details: guarantees per layer, evals, load test, providers</strong></summary>
+<summary><b>Platform details: layers, evals, load test, providers, access control</b></summary>
 
 ### What each layer guarantees
 
@@ -251,19 +495,23 @@ exercise, for reading the codebase from scratch.
 | Retriever | `agents/retriever.py`, `rag/` | One immutable index snapshot per request; unauthorized rows never scored |
 | Synthesizer | `agents/synthesizer.py` | Document text is fenced and labelled untrusted data, never instructions |
 | Critic | `agents/critic.py` | Verdicts are schema-validated; a malformed verdict fails closed and its tokens still count |
-| Grounding | `guardrails/grounding.py` | An adapter over the `citebound` package: citations resolved, figures checked, unsupported sentences stripped |
+| Grounding | `guardrails/grounding.py` | An adapter over the `citebound` package |
 | Refusal | `agents/graph.py` | One funnel, three reason codes, prose generated from the code |
-| Providers | `llm/` | One retry core for Groq, OpenAI, Azure, Anthropic and local models; the deadline bounds every attempt and every backoff |
+| Providers | `llm/` | One retry core for Groq, OpenAI, Azure, Anthropic and local models; the deadline bounds every attempt and backoff |
 | Publication | `rag/index_store.py` | Immutable versioned index with an atomic pointer swap |
 | Lifecycle | `documents/registry.py` | Explicit state machine with compare-and-set writes |
 
+Retrieval is hybrid: **FAISS + BM25 with reciprocal rank fusion**. Only verified answers are cached, keyed by index version. A **casebook** turns refusals into a ranked work list for document owners, and a **regression ratchet** turns every fixed mistake into a test that CI enforces forever.
+
 ### Evals
 
-Two suites, two kinds of gate, in [`evals/`](evals): a golden set judged on
-averages, and a regression suite where every enforced item must pass
-individually. Last full run (judge `openai/gpt-oss-20b`): mean faithfulness
-1.000, retrieval hit-rate 100%, 3/3 unanswerable questions refused, 0/17 false
-refusals, 1,417 mean tokens per query.
+There are two suites in [`evals/`](evals): a golden set judged on averages, and a regression suite where every enforced item must pass individually. The last full run used `openai/gpt-oss-20b` as the judge:
+
+- mean faithfulness **1.000**
+- retrieval hit-rate **100%**
+- **3/3** unanswerable questions refused
+- **0/17** false refusals
+- 1,417 mean tokens per query
 
 ```bash
 make eval            # golden set + ratchet, live model
@@ -272,10 +520,7 @@ make regressions     # just the ratchet, after a fix
 
 ### Load test
 
-JMeter against one API process capped at 2 CPUs, with a stand-in model
-answering in 300 ms so the numbers are the system's own cost
-([method](benchmarks/README.md)). Sustained means errors ≤1% and p95 under
-250 ms with no model call, 2 s for a full answer.
+JMeter against one API process capped at 2 CPUs, with a stand-in model answering in 300 ms, so the numbers measure the system's own cost ([method](benchmarks/README.md)).
 
 | Scenario | Sustained | p95 |
 |---|---:|---:|
@@ -284,57 +529,27 @@ answering in 300 ms so the numbers are the system's own cost
 | Repeated question from the verified-answer cache | 248/s | 13 ms |
 | New question, full verified answer | 49/s | 1.6 s |
 
-The first run capped full answers at 10/s: every model call was building a new
-HTTP client, and the embedding engine spun up eight threads in a two-CPU
-container. Fixing both cut CPU per answer from ~140 ms to ~23 ms.
+The first run capped full answers at 10/s. Every model call was building a new HTTP client, and the embedding engine started eight threads in a two-CPU container. Fixing both cut CPU per answer from ~140 ms to ~23 ms.
 
 ### Providers
 
-Set `LLM_PROVIDER` in `.env`: `groq` (default, free tier), `openai`, `azure`,
-`anthropic`, or `local` for Ollama / vLLM. Every adapter shares one retry,
-deadline and circuit-breaker core, so failure behaviour is identical across
-vendors. Fully air-gapped: `docker compose --profile ollama up` with
-`LLM_PROVIDER=local`.
+Set `LLM_PROVIDER` in `.env` to `groq` (the default, free tier), `openai`, `azure`, `anthropic`, or `local` (Ollama / vLLM). Every adapter shares one retry, deadline, and circuit-breaker core, so failure behaviour is the same across vendors. To run fully air-gapped, use `docker compose --profile ollama up` with `LLM_PROVIDER=local`.
 
 ### Access control
 
-Every document has a tenant, the roles it is shared with, and a classification
-(`PUBLIC < INTERNAL < CONFIDENTIAL < RESTRICTED`). Access is enforced before
-scoring: FAISS receives an ID selector, so forbidden rows are never ranked.
-Anything not visible is a 404, never a 403. The API ships five demo identities
-(`demo-local`, `finance-local`, `contractor-local`, `admin-local`,
-`globex-local`) for trying this from the browser. Their keys are public, so
-before anyone else can reach the API, set `API_KEYS_FILE` to a file of hashed
-keys (`python -m app.guardrails.auth new-key --user-id alice --tenant-id acme`
-creates one); the demo keys then stop working.
+Every document has a tenant, the roles it's shared with, and a classification (`PUBLIC < INTERNAL < CONFIDENTIAL < RESTRICTED`). Access is enforced **before scoring**: FAISS receives an ID selector, so forbidden rows are never ranked. Anything a user can't see returns 404, never 403.
+
+The API ships five demo identities with public keys. Before anyone else can reach the API, set `API_KEYS_FILE` to a file of hashed keys. You can create one with `python -m app.guardrails.auth new-key --user-id alice --tenant-id acme`. The demo keys then stop working.
+
+Full documentation is in the [system guide](docs/CITEBOUND_SYSTEM_GUIDE.md). The [learning path](docs/LEARNING_PATH.md) walks through the codebase from scratch in ten checkpoints, each with an offline exercise.
 
 </details>
 
 ---
 
-## Repository layout
-
-```
-packages/citebound/            the verification library (Apache-2.0, pip install citebound)
-packages/citebound/benchmark/  both benchmark sets, the scorer and the pinned baselines
-packages/citebound-mcp/        the same check as an MCP server (pip install citebound-mcp)
-packages/deprecated/           final shims for the old sentinel-proof names
-playground/                    browser playground, Pyodide, nothing uploaded
-backend/app/agents/            LangGraph nodes and routing (graph.py is the state machine)
-backend/app/guardrails/        auth, access, injection, PII, quota, cost, grounding adapter
-backend/app/rag/               chunking, PDF, embeddings, FAISS/BM25, snapshots, cache
-backend/app/learning/          casebook (failures to work list) and ratchet (fixes to tests)
-frontend/                      React + TypeScript UI and control plane
-evals/                         golden set, regression suite, judge prompts, promotion CLI
-docs/                          system guide, ADRs, learning path
-```
-
----
-
 ## Architecture decisions
 
-Every non-obvious choice is written down with the measurement behind it and the
-alternatives it rules out.
+Every non-obvious choice is written down with the measurement behind it and the alternatives it rules out.
 
 | ADR | Decision |
 |---|---|
@@ -354,69 +569,74 @@ alternatives it rules out.
 
 ## Known limitations
 
-Stated plainly, because a system whose guarantees are precisely scoped is more
-trustworthy than one whose guarantees are overstated.
+These are stated plainly, because a system whose guarantees are precisely scoped is more trustworthy than one whose guarantees are overstated.
 
-- **The gate is lexical, not semantic.** It catches invented figures, fabricated citations, flipped operators and claims unrelated to their evidence. It does not catch a faithful-looking paraphrase. The derived benchmark above quantifies exactly how much that costs.
-- **English only, for now.** Content words are matched as `[A-Za-z]{2,}`, so the polarity and overlap checks do not yet work on other scripts. The numeric and citation checks do.
-- **One claim per sentence.** Claim decomposition is not implemented, so a sentence where only half is supported is judged as a whole.
-- **Supersession is not modelled.** Two documents giving different refund windows are both treated as evidence.
-- **Platform:** no OCR (scanned PDFs are rejected, not indexed empty); follow-up questions are searched literally rather than resolved against history; whole-document questions use top-k, so "list every exception" gets the most similar passages rather than all of them; identity is an API key mapped to a user record, with no SSO yet.
+- **The gate is lexical, not semantic.** It catches invented figures, fabricated citations, flipped operators, and claims unrelated to their evidence. It doesn't catch a faithful-looking paraphrase. The derived benchmark measures exactly what that costs.
+- **English only, for now.** Content words are matched as `[A-Za-z]{2,}`, so the polarity and overlap checks don't yet work on other scripts. The numeric and citation checks do.
+- **One claim per sentence.** Claim decomposition isn't implemented, so a sentence that's only half supported is judged as a whole.
+- **Supersession isn't modelled.** If two documents give different refund windows, both are treated as evidence.
+- **Platform gaps:**
+  - No OCR. Scanned PDFs are rejected rather than indexed empty.
+  - Follow-up questions are searched literally, not resolved against the conversation history.
+  - Whole-document questions use top-k, so "list every exception" gets the most similar passages rather than all of them.
+  - Identity is an API key mapped to a user record. There's no SSO yet.
 
 ---
 
-## Was this called something else?
+## Repository layout
 
-Yes. `citebound` was `sentinel-proof`, and `citebound-mcp` was
-`sentinel-proof-mcp`. The name collided with Microsoft Sentinel and with
-HashiCorp Sentinel — the second close enough in purpose to be genuinely
-confusing — so the project could not be found by the people who needed it.
-Citebound names what the library actually enforces and promises nothing more.
-
-The old packages have a final shim release that depends on the new one and
-re-exports it, so **pinned installs keep working**. They are deprecated, not
-yanked. To move over:
-
-```diff
-- from sentinel_proof import verify
-+ from citebound import verify
+```text
+packages/citebound/            the verification library (Apache-2.0, pip install citebound)
+packages/citebound/benchmark/  both benchmark sets, the scorer and the pinned baselines
+packages/citebound-mcp/        the same check as an MCP server (pip install citebound-mcp)
+packages/deprecated/           final shims for the old sentinel-proof names
+playground/                    browser playground (Pyodide, nothing uploaded)
+backend/app/agents/            LangGraph nodes and routing (graph.py is the state machine)
+backend/app/guardrails/        auth, access, injection, PII, quota, cost, grounding adapter
+backend/app/rag/               chunking, PDF, embeddings, FAISS/BM25, snapshots, cache
+backend/app/learning/          casebook (failures → work list) and ratchet (fixes → tests)
+frontend/                      React + TypeScript UI and control plane
+evals/                         golden set, regression suite, judge prompts, promotion CLI
+docs/                          system guide, ADRs, learning path
 ```
-
-Nothing else changes.
 
 ---
 
 ## Contributing
 
-The most valuable contribution is a case the gate gets wrong. Reduce it to a
-minimal pair — one claim that must be rejected, one near-identical claim that
-must be kept — and add it to `benchmark/cases.jsonl`. That is how every guard
-in here started.
+**The most valuable contribution is a case the gate gets wrong.** Reduce it to a minimal pair: one claim that must be rejected, and one near-identical claim that must be kept. Then add it to `benchmark/cases.jsonl`. That's how every guard in this repo started.
 
-[CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [Report a wrong verdict](https://github.com/92kareeem/citebound/issues/new?template=gate_wrong_verdict.yml)
+Good places to help:
+- 🌍 **Multilingual support**: stop-word lists and content-word matching for other scripts
+- ✂️ **Claim decomposition**: splitting compound sentences into separately checkable claims
+- 🔌 **Adapters**: more retriever and framework integrations
+- 📊 **Benchmarks**: more real-world minimal pairs from your own domain
+
+[CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [Report a wrong verdict](https://github.com/92kareeem/citebound/issues/new?template=gate_wrong_verdict.yml) · [Discussions](https://github.com/92kareeem/citebound/discussions)
+
+---
+
+## Citing Citebound
+
+If you use Citebound in research or a publication, use GitHub's **"Cite this repository"** button (from [`CITATION.cff`](CITATION.cff)) for APA or BibTeX.
 
 ---
 
 ## License
 
-The [`citebound`](packages/citebound) library and
-[`citebound-mcp`](packages/citebound-mcp) server are
-**[Apache-2.0](packages/citebound/LICENSE)**, so the verification layer can be
-used in any project, commercial or not.
-
-The reference platform is **[AGPL-3.0-only](LICENSE)**. You may use, modify and
-self-host it, including commercially; if you run a modified version as a
-network service, you must offer its users the source of your modifications
-under the same license. The PDF parser, PyMuPDF, is itself AGPL-3.0, which is
-why the platform uses the same license.
+- The **[`citebound`](packages/citebound)** library and the **[`citebound-mcp`](packages/citebound-mcp)** server are **[Apache-2.0](packages/citebound/LICENSE)**. You can use them in any project, commercial or not.
+- The **reference platform** is **[AGPL-3.0-only](LICENSE)**. You may use, modify, and self-host it, including commercially. If you run a modified version as a network service, you must offer its users the source of your changes under the same license. The platform uses AGPL because its PDF parser, PyMuPDF, is itself AGPL-3.0.
 
 ---
 
 <div align="center">
 
-Built by [Syed Abdul Kareem Ahmed](https://linkedin.com/in/92kareem).
+### If Citebound stops you shipping a confident wrong answer, a ⭐ helps other developers find it.
 
-If Citebound stops you shipping a confident wrong answer, a ⭐ helps others find it.
+[![Star History Chart](https://api.star-history.com/svg?repos=92kareeem/citebound&type=Date)](https://star-history.com/#92kareeem/citebound&Date)
+
+Built by **[Syed Abdul Kareem Ahmed](https://linkedin.com/in/92kareem)** · [GitHub](https://github.com/92kareeem) · [PyPI](https://pypi.org/user/92kareeem/)
+
+<sub>Keywords: RAG hallucination detection · LLM citation verification · grounding · faithfulness · fact-checking · LLM guardrails · AI safety · answer verification · MCP server · LangChain · LlamaIndex · LangGraph · OpenAI · Anthropic Claude · Cursor · retrieval-augmented generation</sub>
 
 </div>
-
