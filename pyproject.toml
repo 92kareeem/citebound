@@ -26,7 +26,7 @@ dependencies = [
     # traversal (#15, #19, #20, #22). Local ingestion only: the API image
     # does not ship transformers at all (see docker/requirements-api.txt).
     "sentence-transformers>=6.1,<7",
-    "transformers>=5.10.0",
+    "transformers>=5.25.0",
     "faiss-cpu~=1.9",
     "rank-bm25~=0.2.2",
     "pymupdf~=1.24",
