@@ -11,11 +11,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   isRefusal,
+  namesInEvidence,
   normalizeCitations,
   numericToTags,
   Passage,
   stripCitations,
   tagsToNumeric,
+  unseenNames,
   verify,
   type VerifyOptions,
 } from "../src/index.js";
@@ -24,10 +26,10 @@ import { ENGLISH, OTHER_LANGUAGES } from "../src/stopwords.js";
 
 type Json = Record<string, unknown>;
 interface GoldenRecord {
-  kind: "verify" | "text" | "stopwords";
+  kind: "verify" | "text" | "stopwords" | "names";
   source: string;
   input: Json;
-  output?: Json;
+  output?: Json | string[];
   error?: string;
 }
 
@@ -49,6 +51,7 @@ function options(o: Json): VerifyOptions {
   if ("citation_style" in o) out.citationStyle = value(o.citation_style);
   if ("max_stripped_ratio" in o) out.maxStrippedRatio = value(o.max_stripped_ratio);
   if ("min_lexical_overlap" in o) out.minLexicalOverlap = value(o.min_lexical_overlap);
+  if ("checks" in o) out.checks = [namesInEvidence]; // the only check both sides have
   return out as VerifyOptions;
 }
 
@@ -72,7 +75,7 @@ const canonical = (x: unknown) => JSON.stringify(x);
 describe("parity with the Python library", () => {
   it("has a golden file covering every source", () => {
     const sources = new Set(records.map((r) => r.source.split(":")[0]));
-    expect([...sources].sort()).toEqual(["benchmark", "constants", "generated", "multilingual", "tests", "text"]);
+    expect([...sources].sort()).toEqual(["benchmark", "constants", "generated", "multilingual", "names", "tests", "text"]);
     expect(records.length).toBeGreaterThan(2000);
   });
 
@@ -110,6 +113,14 @@ describe("parity with the Python library", () => {
         numeric_to_tags: tagged,
         tags_to_numeric: tagsToNumeric(tagged, ids),
       }).toEqual(record.output);
+    },
+  );
+
+  it.each(records.filter((r) => r.kind === "names").map((r) => [r.source, r] as const))(
+    "unseen names %s",
+    (_source, record) => {
+      const { claim, evidence } = record.input as { claim: string; evidence: string };
+      expect(unseenNames(claim, evidence)).toEqual(record.output);
     },
   );
 

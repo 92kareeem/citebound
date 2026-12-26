@@ -33,7 +33,7 @@ PACKAGE = HERE.parent.parent / "citebound"
 sys.path.insert(0, str(PACKAGE / "src"))
 
 import citebound  # noqa: E402
-from citebound import citations, grounding, refusal, stopwords  # noqa: E402
+from citebound import citations, grounding, names, refusal, stopwords  # noqa: E402
 from citebound.passages import Passage, passages_from_texts  # noqa: E402
 
 GOLDEN = HERE / "golden.jsonl"
@@ -79,6 +79,8 @@ class Recorder:
                 isinstance(answer, str)
                 and isinstance(question, str)
                 and all(isinstance(p, Passage) for p in plist)
+                # Only the built-in check exists on both sides.
+                and all(c is names.names_in_evidence for c in options.get("checks", ()))
             ):
                 self.calls.append(
                     {"answer": answer, "passages": plist, "question": question, "options": options}
@@ -118,6 +120,9 @@ def _jsonable(options: dict[str, Any]) -> dict[str, Any]:
             out[k] = {"float": "nan"}
         elif isinstance(v, float) and v in (float("inf"), float("-inf")):
             out[k] = {"float": "inf" if v > 0 else "-inf"}
+        elif k == "checks":
+            if v:
+                out[k] = ["names_in_evidence"]
         elif isinstance(v, (str, int, float, bool)) or v is None:
             out[k] = v
     return out
@@ -126,6 +131,8 @@ def _jsonable(options: dict[str, Any]) -> dict[str, Any]:
 def _python_value(v: Any) -> Any:
     if isinstance(v, dict) and set(v) == {"float"}:
         return float(v["float"])
+    if v == ["names_in_evidence"]:
+        return [names.names_in_evidence]
     return v
 
 
@@ -511,6 +518,81 @@ def _multi_variant(rng: random.Random, text: str) -> str:
     return text
 
 
+NAME_WORDS = [
+    *("Brazil", "Brazilian", "Acme", "Rao", "NASA", "McKinsey", "O'Brien", "Smith-Jones", "II"),
+    *("Zoë", "Zoe\u0308", "Émile", "İstanbul", "Ωμέγα", "ΟΔΟΣ", "Οδος", "Москва", "ﬁnance"),
+    *(
+        "Ｔｏｋｙｏ",
+        "ǅungla",
+        "December",
+        "Mondays",
+        "United",
+        "Step",
+        "The",
+        "Al",
+        "Straße",
+        "𝐁𝐨𝐥𝐝",
+    ),
+    *("team", "office", "signed", "opened", "in", "with", "客户", "of", "report", "ग्राहक", "30"),
+]
+NAME_FILLERS = ["the", "team", "signed", "opened", "in", "with", "report", "for"]
+NAME_JOINERS = [
+    " ",
+    " ",
+    " ",
+    " ",
+    ", ",
+    ": ",
+    ' "',
+    " (",
+    ". ",
+    "-",
+    "’",
+    " “",
+    "\u3000",
+    "\x1c",
+    ":\x1c",
+    ":\ufeff",
+]
+
+
+def generated_names(rng: random.Random) -> list[dict[str, Any]]:
+    out = []
+    for i in range(600):
+        parts = [
+            rng.choice(NAME_WORDS if rng.random() < 0.35 else NAME_FILLERS)
+            for _ in range(rng.randint(0, 12))
+        ]
+        claim = "".join(w + rng.choice(NAME_JOINERS) for w in parts)
+        evidence = " ".join(rng.choice(NAME_WORDS) for _ in range(rng.randint(0, 6)))
+        if rng.random() < 0.3:
+            evidence = rng.choice([evidence.upper(), evidence.lower()])
+        rec = {"claim": claim, "evidence": evidence}
+        unseen = names.unseen_names(claim, evidence)
+        out.append({"kind": "names", "source": f"names:{i}", "input": rec, "output": unseen})
+    # The hook itself: a rejected citation re-pointed, widened or stripped.
+    people = ["Rao", "Mehta", "Émile", "Okafor"]
+    for i in range(200):
+        texts = [
+            f"{rng.choice(['Dr ', 'The analyst '])}{rng.choice(people)} signed off on the "
+            f"{rng.choice(['budget', 'protocol', 'revised protocol'])} in {rng.randint(2, 3)} days."
+            for _ in range(rng.randint(1, 4))
+        ]
+        said = rng.choice(texts).rstrip(".").replace("Mehta", rng.choice(people))
+        cites = "".join(f"[{rng.randint(1, len(texts))}]" for _ in range(rng.randint(1, 3)))
+        out.append(
+            verify_record(
+                f"names:verify{i}",
+                f"{said} {cites}.",
+                passages_from_texts(texts),
+                "",
+                citation_style="numeric",
+                checks=["names_in_evidence"],
+            )
+        )
+    return out
+
+
 def stopword_lists() -> list[dict[str, Any]]:
     """Pin the function-word lists, so a typo in either port fails parity."""
     lists = {
@@ -559,6 +641,7 @@ def build() -> str:
     records += generated_text(random.Random(SEED + 1), generated)
     records += generated_multilingual(random.Random(SEED + 2))
     records += stopword_lists()
+    records += generated_names(random.Random(SEED + 3))
     seen: set[str] = set()
     lines = []
     for r in records:

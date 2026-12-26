@@ -10,6 +10,8 @@ First release: a TypeScript port of the Python library `citebound` 0.3.0.
   same JSON as its `to_dict()`.
 - `Passage`, `passagesFromTexts`, and adapters for LangChain.js documents and
   LlamaIndex.TS nodes.
+- `checks`: your own tests of a claim, with `verifyAsync` for asynchronous ones
+  such as an LLM judge, and `namesInEvidence`, an opt-in check for names.
 - Citation helpers, refusal helpers and provenance hashes that verify across
   both languages.
 - `citebound check`, a CLI with the same flags and exit codes as the Python one.

@@ -125,9 +125,32 @@ meaning: strong on fabricated figures, wrong citations, negation and swapped
 units; weak on paraphrase. Use it as a floor under an LLM judge or an NLI model,
 not as a replacement for one.
 
+## Add your own judge
+
+The built-in checks compare words and figures, not meaning. To cover meaning
+too, pass any function that takes a claim and its evidence and returns a
+boolean. `verify` takes synchronous checks; `verifyAsync` also takes
+asynchronous ones and asks about all claims at once:
+
+```ts
+import { namesInEvidence, verifyAsync } from "citebound";
+
+const v = await verifyAsync(answer, passages, question, {
+  citationStyle: "numeric",
+  checks: [namesInEvidence, async (claim, evidence) => (await judge(claim, evidence)) > 0.5],
+});
+```
+
+A check runs only on claims that already passed the built-in ones, so a lenient
+judge can never approve an invented figure. `namesInEvidence` is included and
+strict: see [how precise it is](../citebound/README.md#add-your-own-judge)
+before turning it on.
+
 ## API
 
-- `verify(answer, passages, question?, { citationStyle?, maxStrippedRatio?, minLexicalOverlap? })` returns a `Verdict`
+- `verify(answer, passages, question?, { citationStyle?, maxStrippedRatio?, minLexicalOverlap?, checks? })` returns a `Verdict`;
+  `verifyAsync` takes the same arguments with checks that may be asynchronous
+- `namesInEvidence`, `unseenNames`: the included opt-in check
 - `Verdict`: `ok`, `passed`, `answer`, `claims`, `stripped`, `strippedRatio`, `citedIds`,
   `repairedCitations`, `refusal`, `isRefusal`, `safeText()`, `toDict()`
   (`JSON.stringify(verdict)` gives the same JSON as the Python library's `to_dict()`)

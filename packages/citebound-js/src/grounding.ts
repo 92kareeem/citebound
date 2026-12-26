@@ -212,11 +212,29 @@ export class Verdict {
   }
 }
 
+/**
+ * Your own test of a claim against the evidence it rests on. `false` rejects
+ * the claim; it must return a boolean, not a score.
+ */
+export type Check = (claim: string, evidence: string) => boolean;
+/** A check that may be asynchronous, for `verifyAsync`: an NLI model, an LLM judge. */
+export type AsyncCheck = (claim: string, evidence: string) => boolean | Promise<boolean>;
+
 export interface VerifyOptions {
   /** `"numeric"` reads `[1]`, `[2, 3]` as 1-based positions in `passages`. */
   citationStyle?: CitationStyle;
   maxStrippedRatio?: number;
   minLexicalOverlap?: number;
+  /**
+   * Run on claims that already passed the built-in checks, so they can reject
+   * a claim but never rescue one. A rejected claim is tried against the other
+   * retrieved passages, then stripped.
+   */
+  checks?: readonly Check[];
+}
+
+export interface VerifyAsyncOptions extends Omit<VerifyOptions, "checks"> {
+  checks?: readonly AsyncCheck[];
 }
 
 interface Options {
@@ -405,12 +423,34 @@ function bestSupporting(
   claimNumbers: ReadonlySet<string>,
   candidates: readonly Passage[],
   opt: Options,
+  sentence: string,
+  checks: readonly Check[],
 ): Passage | null {
   const supporting = candidates.filter((p) =>
     supportedByGroup(claimTerms, claimNumbers, [p], opt),
   );
-  if (!supporting.length) return null;
-  return maxBy(supporting, (p) => [overlap(claimTerms, p)]);
+  // Highest overlap first; the sort is stable, so the earlier passage wins a tie.
+  const ranked = supporting
+    .map((p) => [overlap(claimTerms, p), p] as const)
+    .sort((a, b) => b[0] - a[0]);
+  return ranked.find(([, p]) => passes(sentence, [p], checks))?.[1] ?? null;
+}
+
+function passes(
+  sentence: string,
+  support: readonly Passage[],
+  checks: readonly Check[],
+): boolean {
+  const evidence = support.map((p) => p.evidence).join("\n\n");
+  for (const check of checks) {
+    const result: unknown = check(sentence, evidence);
+    // A score or a promise is truthy, and would approve every claim silently.
+    if (typeof result !== "boolean") {
+      throw new TypeError("a check must return true or false (use verifyAsync for async checks)");
+    }
+    if (!result) return false;
+  }
+  return true;
 }
 
 function allNumbers(passages: readonly Passage[]): Set<string> {
@@ -468,6 +508,7 @@ export function verify(
     ),
     questionNumbers: numbersIn(question),
   };
+  const checks = options.checks ?? [];
   const retrieved = withIds(passages);
   const ids = retrieved.map((p) => p.id);
   const position = new Map(ids.map((id, i) => [id, i] as const));
@@ -536,12 +577,26 @@ export function verify(
       const polarity = statement(plain);
       const quoted = figures(plain);
       const allowed = (p: Passage) => polarityGuard.allows(polarity, p) && unitGuard.allows(quoted, p);
-      let support = minimalSupport(terms, numbers, cited.filter(allowed), opt);
+      const eligible = cited.filter(allowed);
+      let support = minimalSupport(terms, numbers, eligible, opt);
+      if (support !== null && !passes(sentence, support, checks)) {
+        // The smallest support may leave out a cited passage that holds what
+        // the check looks for, so ask about all of them.
+        const whole = eligible.length > support.length && passes(sentence, eligible, checks);
+        support = whole ? eligible : null;
+      }
       let status: ClaimStatus = ClaimStatus.SUPPORTED;
       if (support === null) {
         // Before stripping, look for a retrieved passage that does support
         // it, and re-point the citation so clicking it lands on the claim.
-        const best = bestSupporting(terms, numbers, retrieved.filter(allowed), opt);
+        const best = bestSupporting(
+          terms,
+          numbers,
+          retrieved.filter(allowed),
+          opt,
+          sentence,
+          checks,
+        );
         if (best === null) {
           stripped += 1;
           const missing = [...minus(numbers, opt.questionNumbers, allNumbers(cited))].sort(
@@ -581,4 +636,33 @@ export function verify(
     repaired,
     ok ? null : RefusalReason.UNVERIFIABLE_ANSWER,
   );
+}
+
+/**
+ * `verify` with checks that may be asynchronous. Claims are checked
+ * concurrently, and each claim and evidence pair is asked about once per check.
+ */
+export async function verifyAsync(
+  answer: string,
+  passages: ReadonlyArray<Passage | PassageInit>,
+  question = "",
+  options: VerifyAsyncOptions = {},
+): Promise<Verdict> {
+  // Run the synchronous gate treating unanswered questions as passed, ask
+  // them all at once, and repeat until the gate has nothing new to ask. A
+  // rejection can raise a new question (is there another passage?), and there
+  // are finitely many, so this ends.
+  const answers = new Map<string, boolean>();
+  for (;;) {
+    const open = new Map<string, () => boolean | Promise<boolean>>();
+    const checks = (options.checks ?? []).map((check, i): Check => (claim, evidence) => {
+      const key = JSON.stringify([i, claim, evidence]);
+      if (answers.has(key)) return answers.get(key)!;
+      open.set(key, () => check(claim, evidence));
+      return true;
+    });
+    const verdict = verify(answer, passages, question, { ...options, checks });
+    if (!open.size) return verdict;
+    await Promise.all([...open].map(async ([key, ask]) => answers.set(key, await ask())));
+  }
 }
