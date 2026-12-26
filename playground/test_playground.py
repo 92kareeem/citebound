@@ -5,10 +5,11 @@
     python playground/test_playground.py
 
 Serves ``playground/dist`` on a local port, loads the page in headless
-Chromium, waits for Pyodide and the wheel, runs every example and asserts
+Chromium, waits for the checker to load, runs every example and asserts
 the verdicts the examples were written to demonstrate. Also round-trips a
 share link and checks that the page's JSON matches what the Python package
-returns for the same input, so the browser can never disagree with pip.
+returns for the same input, so the browser can never disagree with pip,
+and that the page makes no request to another origin.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ from pathlib import Path
 from playwright.sync_api import Page, sync_playwright
 
 DIST = Path(__file__).resolve().parent / "dist"
-READY_TIMEOUT_MS = 180_000  # the first Pyodide download on a cold CI runner
+READY_TIMEOUT_MS = 30_000
 
 
 class _QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -70,6 +71,8 @@ def main() -> int:
         page = browser.new_page()
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+        foreign: list[str] = []
+        page.on("request", lambda r: None if r.url.startswith(base) else foreign.append(r.url))
 
         print("load")
         page.goto(base)
@@ -161,6 +164,9 @@ def main() -> int:
         page.set_viewport_size({"width": 390, "height": 844})
         overflow = page.evaluate("() => document.documentElement.scrollWidth > document.documentElement.clientWidth")
         check(not overflow, "no horizontal scroll at phone width")
+
+        offsite = ": " + ", ".join(foreign[:3]) if foreign else ""
+        check(not foreign, "no request leaves the page's origin" + offsite)
 
         browser.close()
     server.shutdown()
