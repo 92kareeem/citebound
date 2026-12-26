@@ -29,8 +29,8 @@ pip install citebound
 ```
 
 Or **[try it in your browser](https://92kareeem.github.io/citebound/)** first:
-the same package runs in the page through Pyodide, and nothing you paste is
-uploaded.
+the page runs citebound's TypeScript port, whose verdicts CI checks are
+identical to this package's, and nothing you paste is uploaded.
 
 **Use it when:**
 

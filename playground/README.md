@@ -1,24 +1,27 @@
 # Browser playground
 
 The static site at <https://92kareeem.github.io/citebound/>. It runs the
-`citebound` wheel built from this checkout inside [Pyodide](https://pyodide.org),
-so the verdict in the browser is the verdict `pip install citebound` gives.
-Nothing a visitor types leaves their tab.
+`citebound` TypeScript package ([`packages/citebound-js`](../packages/citebound-js))
+built from this checkout. Its verdicts are identical to the Python package's:
+CI replays every Python verdict against it, and the browser test below
+compares the two again. The page makes no request to another origin, and
+nothing a visitor types leaves their tab.
 
 ```bash
-pip install build playwright && playwright install chromium
-python playground/build.py              # -> playground/dist
+pip install playwright && playwright install chromium
+python playground/build.py              # -> playground/dist (needs Node.js 18+)
 python playground/test_playground.py    # end-to-end check in headless Chromium
 python -m http.server -d playground/dist 8000
 ```
 
 - `index.html`, `style.css`, `app.js`: the page. No framework, no bundler.
-- `worker.js`: loads Pyodide and the wheel in a Web Worker and runs `verify()`.
-- `build.py`: copies the static files, builds the wheel, writes `manifest.json`.
+- `worker.js`: a module Web Worker that imports the library and runs `verify()`.
+- `build.py`: copies the static files, builds `citebound-js` and copies its ES
+  modules into `dist/lib/`, writes `manifest.json`.
 - `test_playground.py`: what CI runs on every pull request that touches the
-  playground or the package (`.github/workflows/pages.yml`). It loads every
-  example, edits the inputs, round-trips a share link, and asserts the page's
-  JSON equals the Python package's `Verdict.to_dict()` for the same input.
+  playground or either package (`.github/workflows/pages.yml`). It loads every
+  example, edits the inputs, round-trips a share link, asserts that the page's
+  JSON equals the Python package's `Verdict.to_dict()` for the same input, and
+  that no request leaves the page's origin.
 
-The Pyodide version is pinned in `worker.js`. `dist/` is a build output and is
-not committed.
+`dist/` is a build output and is not committed.

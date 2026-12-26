@@ -20,7 +20,7 @@
 [![GitHub stars](https://img.shields.io/github/stars/92kareeem/citebound?style=social)](https://github.com/92kareeem/citebound)
 
 ### **[🧪 Try it in your browser →](https://92kareeem.github.io/citebound/)**
-<sub>The real library runs locally in WebAssembly. Nothing you paste is uploaded.</sub>
+<sub>Runs locally in your browser, with the same verdicts as the Python package. Nothing you paste is uploaded.</sub>
 
 [Quickstart](#quickstart) · [How it works](#how-it-works) · [Integrations](#integrations) · [MCP server](#mcp-server-for-claude-cursor-vs-code-and-any-agent) · [Accuracy](#how-accurate-is-it-really) · [Comparison](#citebound-vs-llm-judges-classifiers-and-guardrail-frameworks) · [FAQ](#faq) · [Reference platform](#the-reference-platform)
 
@@ -593,7 +593,7 @@ packages/citebound/benchmark/  both benchmark sets, the scorer and the pinned ba
 packages/citebound-js/         the TypeScript port, verdict-for-verdict identical (Apache-2.0)
 packages/citebound-mcp/        the same check as an MCP server (pip install citebound-mcp)
 packages/deprecated/           final shims for the old sentinel-proof names
-playground/                    browser playground (Pyodide, nothing uploaded)
+playground/                    browser playground (runs citebound-js, nothing uploaded)
 backend/app/agents/            LangGraph nodes and routing (graph.py is the state machine)
 backend/app/guardrails/        auth, access, injection, PII, quota, cost, grounding adapter
 backend/app/rag/               chunking, PDF, embeddings, FAISS/BM25, snapshots, cache
