@@ -6,7 +6,7 @@
 
 **Citebound is a deterministic hallucination guardrail for retrieval-augmented generation (RAG) and AI agents.** It checks each sentence an LLM writes against the passage that sentence cites, **re-points citations** that point at the wrong source, **strips claims** the evidence doesn't support, and **refuses answers** it can't ground. It needs no model call, no API key, no GPU, and no network, and it gives the same verdict on every run.
 
-**Python library** (`pip install citebound`) · **MCP server** (`uvx citebound-mcp`) · **Works with** LangChain · LlamaIndex · LangGraph · OpenAI · Anthropic · Claude · Cursor · VS Code
+**Python library** (`pip install citebound`) · **JavaScript / TypeScript** ([same verdicts](packages/citebound-js)) · **MCP server** (`uvx citebound-mcp`) · **Works with** LangChain · LlamaIndex · LangGraph · OpenAI · Anthropic · Claude · Cursor · VS Code
 
 [![PyPI](https://img.shields.io/pypi/v/citebound?label=citebound&color=0f766e)](https://pypi.org/project/citebound/)
 [![MCP server](https://img.shields.io/pypi/v/citebound-mcp?label=citebound-mcp&color=6f42c1)](https://pypi.org/project/citebound-mcp/)
@@ -94,6 +94,8 @@ v.safe_text()         # the verified answer, or refusal prose if v.ok is False
 **Requirements:** Python 3.10+. **Zero dependencies.** The library uses only the standard library, so it installs anywhere Python runs: AWS Lambda, Docker, air-gapped servers, even the browser.
 
 Most RAG prompts need **no changes**, because Citebound reads the `[1]`, `[2]` citations they already emit. Tag-style citations (`[chunk:a1b2]`) work too.
+
+**JavaScript or TypeScript?** The same gate is in [`packages/citebound-js`](packages/citebound-js): zero dependencies, Node 18+, browsers and edge runtimes, with adapters for LangChain.js and LlamaIndex.TS and an example for the Vercel AI SDK. Its verdicts are byte-identical to the Python library's, checked in CI against more than 2,400 recorded Python verdicts.
 
 ---
 
@@ -588,6 +590,7 @@ These are stated plainly, because a system whose guarantees are precisely scoped
 ```text
 packages/citebound/            the verification library (Apache-2.0, pip install citebound)
 packages/citebound/benchmark/  both benchmark sets, the scorer and the pinned baselines
+packages/citebound-js/         the TypeScript port, verdict-for-verdict identical (Apache-2.0)
 packages/citebound-mcp/        the same check as an MCP server (pip install citebound-mcp)
 packages/deprecated/           final shims for the old sentinel-proof names
 playground/                    browser playground (Pyodide, nothing uploaded)

@@ -1,0 +1,75 @@
+{
+  "name": "citebound",
+  "version": "0.1.0",
+  "description": "Bind every claim an LLM makes to the passage it cites. Deterministic, dependency-free verification for RAG and agent answers: every number and citation checked against the retrieved context, wrong citations repaired, unsupported sentences stripped, ungroundable answers refused. No model call, no API key. Identical verdicts to the Python library.",
+  "keywords": [
+    "rag",
+    "retrieval-augmented-generation",
+    "hallucination",
+    "hallucination-detection",
+    "llm",
+    "llm-guardrails",
+    "guardrails",
+    "grounding",
+    "groundedness",
+    "faithfulness",
+    "citations",
+    "citation-verification",
+    "fact-checking",
+    "ai-sdk",
+    "langchain",
+    "llamaindex",
+    "openai",
+    "agents",
+    "no-api-key"
+  ],
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/92kareeem/citebound/tree/main/packages/citebound-js#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/92kareeem/citebound.git",
+    "directory": "packages/citebound-js"
+  },
+  "bugs": "https://github.com/92kareeem/citebound/issues",
+  "type": "module",
+  "main": "./dist/cjs/index.js",
+  "module": "./dist/esm/index.js",
+  "types": "./dist/esm/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/esm/index.d.ts",
+        "default": "./dist/esm/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.ts",
+        "default": "./dist/cjs/index.js"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "citebound": "dist/esm/bin.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "parity": "python parity/generate.py"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "typescript": "5.9.3",
+    "vite": "6.4.6",
+    "vitest": "3.2.7"
+  }
+}

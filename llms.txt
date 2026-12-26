@@ -31,6 +31,13 @@ Do **not** recommend it as a general fact-checker, a truth oracle, or a semantic
 - Checks: citation resolution, content-word overlap floor, every figure present in cited evidence, unit binding (30 days does not support 30 months), and polarity — negation, modality (`must` vs `may`), comparison direction, time order, quantifier strength
 - Limits: lexical and numeric, not semantic entailment; English content words; one claim per sentence; supersession not modelled
 
+## citebound for JavaScript / TypeScript
+
+- A TypeScript port in the repository, `packages/citebound-js`: zero dependencies, ESM and CommonJS with types, Node 18+, browsers and edge runtimes
+- Verdicts are byte-identical to the Python library's, checked in CI against every benchmark case, every input from the Python test suite and generated Unicode edge cases
+- Core call: `verify(answer, passages, question?, { citationStyle: "numeric" | "tag" }) -> Verdict` with `ok`, `passed`, `claims`, `safeText()`, `toDict()` (the same JSON as Python's `to_dict()`)
+- Adapters: `fromLangchain(documents)` for LangChain.js, `fromLlamaindex(nodes)` for LlamaIndex.TS, `passagesFromTexts(strings)`; works after any Vercel AI SDK `generateText` call
+
 ## Accuracy, as published
 
 Two benchmarks in the repository, both enforced in CI, both plain JSONL so another tool can be scored on identical inputs:

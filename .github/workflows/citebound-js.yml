@@ -1,0 +1,110 @@
+name: citebound-js
+
+# The TypeScript port must give the same verdict as the Python library on
+# every input. The parity job regenerates the Python verdicts and fails if
+# they differ from the committed golden file, so a change to the Python
+# library cannot land without the port being updated; the test job then
+# requires the port to reproduce every one of them. Both libraries' paths
+# trigger it for that reason.
+#
+# Publishing is by tag: `citebound-js-v0.1.0` publishes to npm from this
+# workflow with provenance (OIDC, no npm token in the repository).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packages/citebound-js/**"
+      - "packages/citebound/src/**"
+      - "packages/citebound/tests/**"
+      - "packages/citebound/benchmark/**"
+      - "packages/citebound/README.md"
+      - ".github/workflows/citebound-js.yml"
+    tags: ["citebound-js-v*"]
+  pull_request:
+    paths:
+      - "packages/citebound-js/**"
+      - "packages/citebound/src/**"
+      - "packages/citebound/tests/**"
+      - "packages/citebound/benchmark/**"
+      - "packages/citebound/README.md"
+      - ".github/workflows/citebound-js.yml"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: packages/citebound-js
+
+jobs:
+  parity:
+    name: Golden verdicts match the Python library
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ../citebound pytest
+      - name: Regenerate and compare
+        run: python parity/generate.py --check
+        env:
+          PYTHONIOENCODING: utf-8
+
+  test:
+    name: Test (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["18", "20", "22"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: packages/citebound-js/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Tests, including every golden verdict
+        run: npm test
+      - run: npm run build
+      - name: The package really has no dependencies
+        run: node -e "const p=require('./package.json'); if (p.dependencies && Object.keys(p.dependencies).length) { console.error('citebound grew dependencies:', p.dependencies); process.exit(1) } console.log('no runtime dependencies')"
+      - name: The packed tarball works from a clean project (ESM, CommonJS, CLI)
+        run: |
+          npm pack --pack-destination /tmp
+          mkdir /tmp/consumer && cd /tmp/consumer && npm init -y > /dev/null
+          npm install /tmp/citebound-*.tgz
+          node --input-type=module -e "import { verify, passagesFromTexts } from 'citebound'; const v = verify('Refunds take 30 days [1].', passagesFromTexts(['Refunds take 30 days.']), '', { citationStyle: 'numeric' }); if (!v.passed) process.exit(1); console.log('esm ok')"
+          node -e "const { verify, passagesFromTexts } = require('citebound'); const v = verify('Refunds take 60 days [1].', passagesFromTexts(['Refunds take 30 days.']), '', { citationStyle: 'numeric' }); if (v.passed) process.exit(1); console.log('cjs ok')"
+          echo '["Customers may request a refund within 30 days."]' > p.json
+          echo "Refunds are available within 30 days [1]." | npx citebound check --passages p.json --numeric
+
+  publish:
+    name: Publish to npm
+    if: startsWith(github.ref, 'refs/tags/citebound-js-v')
+    needs: [parity, test]
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+      - name: The tag names the version being published
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          test "citebound-js-v${version}" = "${GITHUB_REF_NAME}" \
+            || { echo "tag ${GITHUB_REF_NAME} does not match package.json ${version}"; exit 1; }
+      - run: npm ci
+      - run: npm run build
+      # Trusted publishing (OIDC) needs npm 11.5.1 or newer.
+      - run: npm install -g npm@11
+      - run: npm publish --provenance --access public

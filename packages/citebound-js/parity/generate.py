@@ -1,0 +1,501 @@
+"""Write golden.jsonl: the Python library's verdicts, for the TypeScript port to match.
+
+    python parity/generate.py            # rewrite golden.jsonl
+    python parity/generate.py --check    # fail if golden.jsonl is out of date
+
+Every record is one call into the Python library in ../citebound/src (this
+checkout, never an installed copy) and its exact output. The TypeScript
+suite replays each input and requires the same output, so the two
+implementations cannot drift apart: CI runs --check, then the JS tests.
+
+Three sources of inputs:
+
+  benchmark  every case in both benchmark sets, scored the way run.py scores them
+  tests      every verify() call the Python test suite makes, recorded while it runs
+  generated  seeded random answers built to hit the places Python and JavaScript
+             differ: Unicode digits, whitespace and case, units, negation,
+             citation shapes, list markers, refusals, option edge cases
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import json
+import random
+import sys
+from pathlib import Path
+from typing import Any
+
+HERE = Path(__file__).resolve().parent
+PACKAGE = HERE.parent.parent / "citebound"
+sys.path.insert(0, str(PACKAGE / "src"))
+
+import citebound  # noqa: E402
+from citebound import citations, grounding, refusal  # noqa: E402
+from citebound.passages import Passage  # noqa: E402
+
+GOLDEN = HERE / "golden.jsonl"
+SEED = 20261226
+GENERATED_VERIFY = 1500
+GENERATED_TEXT = 400
+
+# --------------------------------------------------------------- recording
+
+
+def passage_json(p: Passage) -> dict[str, Any]:
+    d = {f.name: getattr(p, f.name) for f in dataclasses.fields(Passage) if f.name != "metadata"}
+    return d
+
+
+def verify_record(source: str, answer: str, passages: list[Passage], question: str, **options: Any):
+    inp = {
+        "answer": answer,
+        "passages": [passage_json(p) for p in passages],
+        "question": question,
+        "options": options,
+    }
+    try:
+        call_options = {k: _python_value(v) for k, v in options.items()}
+        out: Any = grounding.verify(answer, passages, question, **call_options).to_dict()
+        rec = {"kind": "verify", "source": source, "input": inp, "output": out}
+    except ValueError as exc:
+        rec = {"kind": "verify", "source": source, "input": inp, "error": str(exc)}
+    return rec
+
+
+class Recorder:
+    """Wraps verify() while the Python test suite runs, keeping every input."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+        self.original = grounding.verify
+
+    def __enter__(self) -> Recorder:
+        def recording(answer, passages, question="", **options):  # type: ignore[no-untyped-def]
+            plist = list(passages)
+            if (
+                isinstance(answer, str)
+                and isinstance(question, str)
+                and all(isinstance(p, Passage) for p in plist)
+            ):
+                self.calls.append(
+                    {"answer": answer, "passages": plist, "question": question, "options": options}
+                )
+            return self.original(answer, plist, question, **options)
+
+        grounding.verify = recording  # type: ignore[assignment]
+        citebound.verify = recording  # type: ignore[attr-defined]
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        grounding.verify = self.original  # type: ignore[assignment]
+        citebound.verify = self.original  # type: ignore[attr-defined]
+
+
+def from_tests() -> list[dict[str, Any]]:
+    import pytest
+
+    with Recorder() as rec:
+        code = pytest.main(
+            ["-q", "-p", "no:cacheprovider", "-p", "no:randomly", str(PACKAGE / "tests")]
+        )
+    if code != 0:
+        raise SystemExit(f"the Python test suite failed (exit {code}); fix it before generating")
+    return [
+        verify_record("tests", c["answer"], c["passages"], c["question"], **_jsonable(c["options"]))
+        for c in rec.calls
+    ]
+
+
+def _jsonable(options: dict[str, Any]) -> dict[str, Any]:
+    """Options as JSON. NaN and infinities (the tests check they are rejected)
+    are not JSON, so they travel as {"float": "nan" | "inf" | "-inf"}."""
+    out: dict[str, Any] = {}
+    for k, v in options.items():
+        if isinstance(v, float) and v != v:
+            out[k] = {"float": "nan"}
+        elif isinstance(v, float) and v in (float("inf"), float("-inf")):
+            out[k] = {"float": "inf" if v > 0 else "-inf"}
+        elif isinstance(v, (str, int, float, bool)) or v is None:
+            out[k] = v
+    return out
+
+
+def _python_value(v: Any) -> Any:
+    if isinstance(v, dict) and set(v) == {"float"}:
+        return float(v["float"])
+    return v
+
+
+def from_benchmarks() -> list[dict[str, Any]]:
+    out = []
+    for path in (PACKAGE / "benchmark" / "cases.jsonl", PACKAGE / "benchmark/derived/cases.jsonl"):
+        # split("\n"), as run.py reads it: splitlines() would also break on
+        # U+2028 or U+0085 inside a JSON string.
+        for line in path.read_text(encoding="utf-8").split("\n"):
+            if not line.strip():
+                continue
+            case = json.loads(line)
+            out.append(
+                verify_record(
+                    f"benchmark:{case['id']}",
+                    case["answer"],
+                    citebound.passages_from_texts(case["passages"]),
+                    case.get("question", ""),
+                    citation_style=case.get("citation_style", "numeric"),
+                )
+            )
+    return out
+
+
+# ---------------------------------------------------------------- generated
+
+UNITS = [
+    "days",
+    "business days",
+    "months",
+    "weeks",
+    "hours",
+    "years",
+    "GB",
+    "MB",
+    "%",
+    "percent",
+    "km",
+    "miles",
+    "kg",
+    "lbs",
+    "euros",
+    "dollars",
+    "seats",
+    "",
+]
+CURRENCY_PREFIX = ["$", "USD ", "€", "£", "₹", "EUR ", "USD\n", ""]
+SUBJECTS = [
+    "Refunds",
+    "Contractors",
+    "Employees",
+    "The API",
+    "Customers",
+    "Interns",
+    "Managers",
+    "The warranty",
+    "Uploads",
+    "Payments",
+    "Access requests",
+    "The pilot",
+]
+VERBS = [
+    "are processed within",
+    "must be submitted before",
+    "may be claimed after",
+    "are limited to",
+    "is capped at",
+    "should be renewed every",
+    "can be extended by",
+    "are not permitted after",
+    "never exceed",
+    "require at least",
+    "take no more than",
+    "are available for",
+    "cost",
+    "last",
+]
+FILLERS = [
+    "",
+    " for all staff",
+    " in every region",
+    " under the standard plan",
+    " according to policy",
+    " for some teams",
+]
+DIGIT_SETS = [
+    "0123456789",
+    "٠١٢٣٤٥٦٧٨٩",
+    "०१२३४५६७८९",
+    "０１２３４５６７８９",
+    "".join(chr(0x1D7CE + i) for i in range(10)),
+]
+SPACES = [" ", " ", " ", "\u00a0", "\u2009", "\u3000", "\t", "\x85", "\ufeff", "\u2028"]
+# Whitespace on which Python and JavaScript disagree, placed where it decides
+# something: after a full stop (sentence splits), at the ends (strip) and
+# before punctuation (citation stripping). U+FEFF is whitespace only to
+# JavaScript; U+0085 and U+001C-U+001F only to Python.
+DISPUTED = ["\x85", "\x1c", "\x1f", "\ufeff", "\u2028", "\u180e", "\u200b"]
+COMMENTARY = [
+    "I am unable to answer this based on the given passages",
+    "The passages do not have enough information to answer the question",
+    "Unable to answer from the context provided",
+    "(Passages 1, 2, and 3)",
+    "See passage 2",
+    "The documents don't have the necessary information to answer the question",
+    "UNABLE TO ANSWER WİTH THE İNFORMATİON",
+]
+REFUSALS = [
+    "INSUFFICIENT_CONTEXT",
+    "insufficient_context.",
+    '"INSUFFICIENT_CONTEXT"',
+    "INSUFFİCIENT_CONTEXT",
+    "INSUFFıCIENT_CONTEXT [1]",
+    "  INSUFFICIENT_CONTEXT\n",
+    "INSUFFICIENT_CONTEXT because the documents are silent",
+]
+NOISE = [
+    "The main ones are:",
+    "In short:",
+    "Note:",
+    "e.g.",
+    "No.",
+    "1.",
+    "- ",
+    "* ",
+    "2) ",
+    "see chunk a63a_p0_s27_c0 for details",
+    "per _c12 above",
+    "(  )",
+    "",
+    "Σ ΑΣ ΣΑΣ",
+    "İstanbul office",
+    "ﬁnancial",
+    "naïve users",
+    "😀 bonus of $5",
+]
+
+
+def number(rng: random.Random) -> str:
+    whole = rng.choice([1, 2, 3, 5, 7, 10, 14, 30, 45, 60, 90, 100, 250, 1200, 15000, 1720000])
+    text = f"{whole:,}" if rng.random() < 0.3 else str(whole)
+    if rng.random() < 0.2:
+        text += rng.choice([".5", ".25", ".0", "."])
+    if rng.random() < 0.12:  # same figure in another script's digits
+        digits = rng.choice(DIGIT_SETS[1:])
+        text = "".join(digits[int(c)] if c.isdigit() else c for c in text)
+    return text
+
+
+def fact(rng: random.Random) -> str:
+    n = number(rng)
+    unit = rng.choice(UNITS)
+    quantity = f"{rng.choice(CURRENCY_PREFIX)}{n}" if rng.random() < 0.2 else f"{n} {unit}".strip()
+    return f"{rng.choice(SUBJECTS)} {rng.choice(VERBS)} {quantity}{rng.choice(FILLERS)}."
+
+
+def mutate(rng: random.Random, sentence: str) -> str:
+    choice = rng.randrange(10)
+    if choice == 0:  # change a figure
+        return sentence.replace("0", "5", 1) if "0" in sentence else sentence.replace("1", "2", 1)
+    if choice == 1:  # swap the unit
+        for a, b in (
+            ("days", "months"),
+            ("GB", "MB"),
+            ("hours", "minutes"),
+            ("$", "€"),
+            ("USD\n", rng.choice(["EUR ", "€", "USD "])),
+            ("EUR ", "USD\n"),
+        ):
+            if a in sentence:
+                return sentence.replace(a, b, 1)
+    if choice == 2:  # add or drop a negation
+        return (
+            sentence.replace(" not ", " ")
+            if " not " in sentence
+            else sentence.replace(" are ", " are not ", 1)
+        )
+    if choice == 3:  # flip modality or comparison
+        for a, b in (
+            ("must", "may"),
+            ("may", "must"),
+            ("before", "after"),
+            ("no more than", "at least"),
+            ("never", "always"),
+        ):
+            if a in sentence:
+                return sentence.replace(a, b, 1)
+    if choice == 4:  # contraction
+        return sentence.replace(" are not ", " aren't ").replace(" can be ", " can't be ")
+    if choice == 5:  # unrelated invention
+        return rng.choice(["The moon is made of cheese.", "Bonuses double every 3 quarters."])
+    if choice == 6:  # whitespace and case noise
+        return rng.choice(SPACES).join(sentence.split(" "))
+    return sentence
+
+
+def cite(rng: random.Random, n_passages: int, numeric: bool, ids: list[str]) -> str:
+    k = rng.choice([1, 1, 1, 2, 3])
+    picks = [rng.randint(1, n_passages + 2) for _ in range(k)]  # sometimes out of range
+    if numeric:
+        shape = rng.randrange(5)
+        if shape == 0:
+            return "[" + ", ".join(map(str, picks)) + "]"
+        if shape == 1:
+            return "".join(f"[{p}]" for p in picks)
+        if shape == 2:
+            return "【" + "; ".join(map(str, picks)) + "】"
+        if shape == 3:
+            digits = rng.choice(DIGIT_SETS)
+            return "[" + ",".join("".join(digits[int(c)] for c in str(p)) for p in picks) + "]"
+        return " ".join(f"[{p}]" for p in picks)
+    names = [ids[p - 1] if p <= len(ids) else f"ghost{p}" for p in picks]
+    shape = rng.randrange(4)
+    if shape == 0:
+        return " ".join(f"[chunk:{n}]" for n in names)
+    if shape == 1:
+        return "".join(f"【chunk:{n}】" for n in names)
+    if shape == 2:
+        return ", ".join(f"[ chunk : {n} ]" for n in names)
+    return "".join(f"［chunk:{n}］" for n in names)
+
+
+def generated_verify(rng: random.Random) -> list[dict[str, Any]]:
+    out = []
+    for i in range(GENERATED_VERIFY):
+        n_passages = rng.randint(1, 5)
+        joiner = rng.choice([" ", " ", " ", *DISPUTED])
+        facts = [
+            joiner.join(fact(rng) for _ in range(rng.randint(1, 3))) for _ in range(n_passages)
+        ]
+        style = rng.choice(["numeric", "tag"])
+        ids = [rng.choice(["", f"doc{j}", f"c-{j}_x", f"ü{j}"]) for j in range(n_passages)]
+        if len(set(i for i in ids if i)) != len([i for i in ids if i]):
+            ids = [""] * n_passages
+        passages = [
+            Passage(
+                text=t,
+                id=ids[j],
+                section=rng.choice(["", "", "Refunds > Item 7.2", "Pricing", "Leave policy"]),
+            )
+            for j, t in enumerate(facts)
+        ]
+        resolved = [p.id or f"p{j + 1}" for j, p in enumerate(passages)]
+        if rng.random() < 0.08:
+            answer = rng.choice(REFUSALS)
+        else:
+            parts = []
+            for _ in range(rng.randint(1, 4)):
+                source = rng.choice(facts)
+                sentence = rng.choice([s for s in source.split(". ") if s])
+                r = rng.random()
+                if r < 0.5:
+                    sentence = mutate(rng, sentence)
+                elif r < 0.6:
+                    sentence = rng.choice(COMMENTARY)
+                elif r < 0.7:
+                    sentence = f"{rng.choice(NOISE)} {sentence}"
+                sentence = sentence.rstrip(".")
+                if rng.random() < 0.15:  # an inner sentence break on disputed whitespace
+                    sentence = sentence.replace(" ", f".{rng.choice(DISPUTED)}", 1)
+                end = rng.choice([".", "", ". ", ".\n", " .", "." + rng.choice(DISPUTED)])
+                space = rng.choice([" ", " ", " ", rng.choice(DISPUTED)])
+                parts.append(
+                    f"{sentence}{space}{cite(rng, n_passages, style == 'numeric', resolved)}{end}"
+                )
+            sep = rng.choice([" ", "\n", "\n\n", " ", "\n- ", *DISPUTED])
+            answer = sep.join(parts)
+            if rng.random() < 0.05:
+                answer = rng.choice(NOISE) + " " + answer
+            if rng.random() < 0.1:
+                answer = rng.choice(DISPUTED) + answer + rng.choice(DISPUTED)
+        question = rng.choice(
+            [
+                "",
+                "",
+                "",
+                "Is 20 days within the window?",
+                f"Can I get {number(rng)} days?",
+                "What is the fee?",
+            ]
+        )
+        options: dict[str, Any] = {"citation_style": style}
+        if rng.random() < 0.15:
+            options["max_stripped_ratio"] = rng.choice([0, 0.0, 0.25, 0.5, 1, 1.0, 0.999])
+        if rng.random() < 0.15:
+            options["min_lexical_overlap"] = rng.choice([0, 0.1, 0.5, 0.75, 1])
+        if rng.random() < 0.01:
+            options["max_stripped_ratio"] = rng.choice([1.5, -0.1])
+        out.append(verify_record(f"generated:{i}", answer, passages, question, **options))
+    return out
+
+
+def generated_text(
+    rng: random.Random, verify_records: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """normalize_citations, strip_citations, is_refusal and the numeric
+    conversions on their own, over the generated answers plus extra shapes."""
+    texts = (
+        [r["input"]["answer"] for r in verify_records[:GENERATED_TEXT]]
+        + REFUSALS
+        + [
+            "[sic] is not a citation [1].",
+            "Sizes [1,2;3] and [ 4 ] and [99999999999999999999].",
+            "Tags [chunk:a]  ,  [chunk:b] .",
+            "【chunk: 甲 】 and 〔chunk:x〕 and ［chunk:y］",
+            "[٣] and [𝟐] and [０]",
+            *(f"{w}Refunds take 3 days{w}[chunk:a]{w},{w}done{w}.{w}" for w in DISPUTED),
+            *(f"{w}INSUFFICIENT_CONTEXT{w}" for w in DISPUTED),
+        ]
+    )
+    out = []
+    for i, t in enumerate(texts):
+        ids = ["a", "b", "c"][: 1 + i % 3]
+        tagged = citations.numeric_to_tags(t, ids)
+        out.append(
+            {
+                "kind": "text",
+                "source": f"text:{i}",
+                "input": {"text": t, "ids": ids},
+                "output": {
+                    "normalize_citations": citations.normalize_citations(t),
+                    "strip_citations": citations.strip_citations(t),
+                    "is_refusal": refusal.is_refusal(t),
+                    "numeric_to_tags": tagged,
+                    "tags_to_numeric": citations.tags_to_numeric(tagged, ids),
+                },
+            }
+        )
+    return out
+
+
+# --------------------------------------------------------------------- main
+
+
+def build() -> str:
+    records = from_benchmarks() + from_tests()
+    generated = generated_verify(random.Random(SEED))
+    records += generated
+    records += generated_text(random.Random(SEED + 1), generated)
+    seen: set[str] = set()
+    lines = []
+    for r in records:
+        key = json.dumps([r["kind"], r["input"]], sort_keys=True, ensure_ascii=False)
+        if key in seen:
+            continue
+        seen.add(key)
+        lines.append(json.dumps(r, ensure_ascii=False, separators=(",", ":")))
+    return "\n".join(lines) + "\n"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--check", action="store_true", help="fail if golden.jsonl is stale")
+    args = parser.parse_args()
+    text = build()
+    count = text.count("\n")
+    if args.check:
+        current = GOLDEN.read_bytes().decode("utf-8") if GOLDEN.exists() else ""
+        if current != text:
+            print(
+                "parity/golden.jsonl is out of date: the Python library's verdicts changed. "
+                "Run `python parity/generate.py`, then make the TypeScript tests pass.",
+                file=sys.stderr,
+            )
+            return 1
+        print(f"golden.jsonl is current ({count} records)")
+        return 0
+    GOLDEN.write_text(text, encoding="utf-8", newline="\n")
+    print(f"wrote {GOLDEN.name}: {count} records")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
