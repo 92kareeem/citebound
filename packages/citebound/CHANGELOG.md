@@ -6,6 +6,31 @@ All notable changes to `citebound`. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-26
+
+### Changed
+
+- Words are matched in any script, not only `[A-Za-z]{2,}`. A word is a run of
+  letters and combining marks after NFKC normalisation, so Hindi, Tamil and
+  other Indic words are no longer cut at every vowel sign, accented Latin
+  words stay whole ("días" was matched as "as"), and PDF ligatures ("ﬁ")
+  match the plain letters. Chinese, Japanese, Thai, Lao, Khmer and Myanmar,
+  which have no spaces between words, are matched on overlapping character
+  pairs. Before, a sentence in those scripts had no words at all, so it was
+  never treated as a claim and an answer made only of such sentences was
+  refused however well supported it was.
+- Pure-ASCII text is cut exactly as before. Over all 17,790 RAGTruth
+  responses (every task, every split) no verdict changed.
+- Hand-written benchmark: pair accuracy 31 -> 33 of 52, false refusals
+  5 -> 3 of 53, false accepts unchanged at 17 of 51 (the multilingual class
+  goes from 3/5 to 5/5). RAGTruth-derived benchmark unchanged.
+
+### Known limits
+
+- The polarity guard and the stop-word list are still English-only, so in
+  other languages function words count as overlap. A test marks the case
+  as an expected failure so that it flips when this is fixed.
+
 ## [0.2.1] - 2026-11-22
 
 ### Changed

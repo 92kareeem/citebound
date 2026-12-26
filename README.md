@@ -334,9 +334,9 @@ Two benchmarks ship in this repository, and both run in CI. The second one matte
 
 | Metric | Hand-written, 52 pairs | **Derived from RAGTruth, 134 pairs** |
 |---|---|---|
-| **Pair accuracy** | 60% (31 of 52) | **24% (32 of 134)** |
+| **Pair accuracy** | 63% (33 of 52) | **24% (32 of 134)** |
 | Wrong claims caught | 34 of 51 | 39 of 134 |
-| Right claims dropped | 5 of 53 | 20 of 134 |
+| Right claims dropped | 3 of 53 | 20 of 134 |
 
 - **The hand-written set** changes one operator or one unit at a time. It shows exactly which kinds of failure the gate can see.
 - **The derived set** is built from [RAGTruth](https://arxiv.org/abs/2401.00396)'s human-labelled hallucination spans. Every sentence was written by a production model and judged by someone other than us, so it shows how much of the real-world problem the gate reaches.
@@ -460,7 +460,7 @@ No. Those judge *meaning*. Citebound checks *evidence*. Run them for evaluation 
 Not yet. With nothing cited there's nothing to check, and Citebound fails closed. Add [the prompt above](#the-prompt-make-answers-checkable), or the MCP server's `cite_for_verification` prompt.
 
 ### Does it work in languages other than English?
-Number and citation checks work in any language. The word-overlap and polarity checks are English-only for now. Contributions are welcome.
+Yes, for the number, citation, unit and word-overlap checks. Words are matched in any script: accented Latin, Cyrillic, Greek, Arabic, Hebrew, Devanagari and other Indic scripts, and Chinese, Japanese and Thai (which have no spaces between words, so they are matched on character pairs). Two parts are still English-only: the polarity guard (negation, modality, comparison, time order), and the stop-word list, so in other languages function words like "en" or "los" count as overlap. Contributions are welcome.
 
 ### Can I use it in a commercial product?
 Yes. The `citebound` library and the `citebound-mcp` server are **Apache-2.0**. Only the optional reference platform is AGPL-3.0.
@@ -574,7 +574,7 @@ Every non-obvious choice is written down with the measurement behind it and the 
 These are stated plainly, because a system whose guarantees are precisely scoped is more trustworthy than one whose guarantees are overstated.
 
 - **The gate is lexical, not semantic.** It catches invented figures, fabricated citations, flipped operators, and claims unrelated to their evidence. It doesn't catch a faithful-looking paraphrase. The derived benchmark measures exactly what that costs.
-- **English only, for now.** Content words are matched as `[A-Za-z]{2,}`, so the polarity and overlap checks don't yet work on other scripts. The numeric and citation checks do.
+- **Polarity and stop words are English-only.** Words are matched in any script, so the overlap, number, unit and citation checks work in other languages. The polarity guard doesn't, and other languages' function words count as overlap.
 - **One claim per sentence.** Claim decomposition isn't implemented, so a sentence that's only half supported is judged as a whole.
 - **Supersession isn't modelled.** If two documents give different refund windows, both are treated as evidence.
 - **Platform gaps:**
@@ -610,7 +610,7 @@ docs/                          system guide, ADRs, learning path
 **The most valuable contribution is a case the gate gets wrong.** Reduce it to a minimal pair: one claim that must be rejected, and one near-identical claim that must be kept. Then add it to `benchmark/cases.jsonl`. That's how every guard in this repo started.
 
 Good places to help:
-- 🌍 **Multilingual support**: stop-word lists and content-word matching for other scripts
+- 🌍 **Multilingual support**: stop-word lists and polarity operators for languages other than English
 - ✂️ **Claim decomposition**: splitting compound sentences into separately checkable claims
 - 🔌 **Adapters**: more retriever and framework integrations
 - 📊 **Benchmarks**: more real-world minimal pairs from your own domain

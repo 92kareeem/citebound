@@ -275,9 +275,9 @@ verification tools publish either figure; the second one is the one that matters
 
 | Metric | Hand-written, 52 pairs | **Derived from RAGTruth, 134 pairs** |
 |---|---|---|
-| Pair accuracy | 60% (31 of 52) | **24% (32 of 134)** |
+| Pair accuracy | 63% (33 of 52) | **24% (32 of 134)** |
 | Wrong claims caught | 34 of 51 | 39 of 134 |
-| Right claims dropped | 5 of 53 | 20 of 134 |
+| Right claims dropped | 3 of 53 | 20 of 134 |
 
 The hand-written set mutates one operator or one unit at a time, so it says
 which specific failures the gate can see. The derived set is built from
@@ -315,8 +315,11 @@ python benchmark/run.py --dir benchmark/derived   # derived from RAGTruth
 - Not a retriever quality metric. If the right passage was never retrieved, the
   gate refuses correctly and tells you nothing about why. That is what the
   casebook and gap report in Citebound are for.
-- Not multilingual yet. Content words are `[A-Za-z]{2,}`; numbers are
-  script-independent. Contributions welcome, with a test.
+- English-only polarity guard and stop words. Words are matched in any
+  script (Chinese, Japanese and Thai on character pairs), so the overlap,
+  number, unit and citation checks work in other languages, but the polarity
+  guard does not, and other languages' function words count as overlap.
+  Contributions welcome, with a test.
 
 ## License
 
