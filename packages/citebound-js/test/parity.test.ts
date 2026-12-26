@@ -19,10 +19,12 @@ import {
   verify,
   type VerifyOptions,
 } from "../src/index.js";
+import { compareCodePoints } from "../src/py.js";
+import { ENGLISH, OTHER_LANGUAGES } from "../src/stopwords.js";
 
 type Json = Record<string, unknown>;
 interface GoldenRecord {
-  kind: "verify" | "text";
+  kind: "verify" | "text" | "stopwords";
   source: string;
   input: Json;
   output?: Json;
@@ -70,7 +72,7 @@ const canonical = (x: unknown) => JSON.stringify(x);
 describe("parity with the Python library", () => {
   it("has a golden file covering every source", () => {
     const sources = new Set(records.map((r) => r.source.split(":")[0]));
-    expect([...sources].sort()).toEqual(["benchmark", "generated", "multilingual", "tests", "text"]);
+    expect([...sources].sort()).toEqual(["benchmark", "constants", "generated", "multilingual", "tests", "text"]);
     expect(records.length).toBeGreaterThan(2000);
   });
 
@@ -110,4 +112,13 @@ describe("parity with the Python library", () => {
       }).toEqual(record.output);
     },
   );
+
+  it("uses the same function-word lists", () => {
+    const record = records.find((r) => r.kind === "stopwords");
+    const sorted = (s: ReadonlySet<string>) => [...s].sort(compareCodePoints); // as Python sorts
+    expect(record?.output).toEqual({
+      english: sorted(ENGLISH),
+      other_languages: sorted(OTHER_LANGUAGES),
+    });
+  });
 });

@@ -4,7 +4,7 @@
 
 First release: a TypeScript port of the Python library `citebound` 0.3.0.
 
-- `verify()` with tag and numeric citation styles, words matched in any script, citation repair, number,
+- `verify()` with tag and numeric citation styles, words matched in any script, function-word lists for ten languages, citation repair, number,
   polarity and unit checks, and refusal handling. Verdicts are identical to
   the Python library's; `toDict()` and `JSON.stringify(verdict)` produce the
   same JSON as its `to_dict()`.

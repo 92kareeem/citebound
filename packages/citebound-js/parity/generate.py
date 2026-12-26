@@ -33,7 +33,7 @@ PACKAGE = HERE.parent.parent / "citebound"
 sys.path.insert(0, str(PACKAGE / "src"))
 
 import citebound  # noqa: E402
-from citebound import citations, grounding, refusal  # noqa: E402
+from citebound import citations, grounding, refusal, stopwords  # noqa: E402
 from citebound.passages import Passage, passages_from_texts  # noqa: E402
 
 GOLDEN = HERE / "golden.jsonl"
@@ -484,6 +484,14 @@ MULTI_FACTS = [
     "הַלָּקוֹחוֹת יְכוֹלִים לְבַקֵּשׁ הֶחְזֵר תּוֹךְ {n} יָמִים.",
     "𠀀𠀁 archive holds {n} records 𪚥𪚥.",
     "Пользователи получают {n} ГБ хранилища бесплатно.",
+    "I clienti possono richiedere un rimborso entro {n} giorni dall'acquisto.",
+    "Os clientes podem pedir o reembolso em até {n} dias após a compra.",
+    "Klanten kunnen binnen {n} dagen een terugbetaling aanvragen bij de winkel.",
+    "Het kantoor van de stad is op maandag {n} uur gesloten.",
+    "Los Angeles and La Paloma Cafe serve {n} tacos de pescado a day.",
+    "El Encanto in Santa Barbara has {n} rooms and a view of the sea.",
+    "Gli uffici della società sono chiusi {n} giorni.",
+    "Das Büro ist von Berlin {n} Stunden entfernt.",
 ]
 
 
@@ -501,6 +509,15 @@ def _multi_variant(rng: random.Random, text: str) -> str:
     if choice == 4:  # a mark with nothing to sit on
         return text.replace(" ", " \u0301", 1)
     return text
+
+
+def stopword_lists() -> list[dict[str, Any]]:
+    """Pin the function-word lists, so a typo in either port fails parity."""
+    lists = {
+        "english": sorted(stopwords.ENGLISH),
+        "other_languages": sorted(stopwords.OTHER_LANGUAGES),
+    }
+    return [{"kind": "stopwords", "source": "constants:stopwords", "input": {}, "output": lists}]
 
 
 def generated_multilingual(rng: random.Random) -> list[dict[str, Any]]:
@@ -541,6 +558,7 @@ def build() -> str:
     records += generated
     records += generated_text(random.Random(SEED + 1), generated)
     records += generated_multilingual(random.Random(SEED + 2))
+    records += stopword_lists()
     seen: set[str] = set()
     lines = []
     for r in records:

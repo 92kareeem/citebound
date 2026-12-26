@@ -42,6 +42,7 @@ import {
 } from "./py.js";
 import { isRefusal, RefusalReason, refusalText } from "./refusal.js";
 import { figures, UnitGuard } from "./units.js";
+import { ENGLISH, OTHER_LANGUAGES, STOPWORDS } from "./stopwords.js";
 import { words } from "./words.js";
 
 /** Refuse only if MOST of the answer is ungrounded. */
@@ -88,12 +89,6 @@ const BARE_CITATION_RE = ignoreCase(
 );
 const HAS_DIGIT_RE = new RegExp(`[${D}]`, "u");
 
-const STOPWORDS = new Set([
-  "a", "an", "and", "are", "as", "at", "be", "been", "but", "by", "can", "do", "does", "for",
-  "from", "had", "has", "have", "if", "in", "into", "is", "it", "its", "may", "must", "not", "of",
-  "on", "or", "should", "that", "the", "their", "there", "these", "this", "to", "was", "were",
-  "will", "with", "you", "your", "we", "our", "they", "them", "he", "she", "his", "her",
-]);
 
 export const ClaimStatus = {
   /** Kept: the cited passages support it. */
@@ -241,9 +236,26 @@ function contentTerms(text: string): Set<string> {
   const out = new Set<string>();
   for (const w of words(text)) {
     const lower = w.toLowerCase();
-    if (!STOPWORDS.has(lower)) out.add(lower);
+    if (!ENGLISH.has(lower)) out.add(lower);
   }
   return out;
+}
+
+/**
+ * A claim's content words, without the function words of its language. A
+ * claim with more of another language's function words than English ones
+ * loses those too; English claims lose only the English list.
+ */
+function claimTerms(text: string): Set<string> {
+  const found = words(text).map((w) => w.toLowerCase());
+  let english = 0;
+  let other = 0;
+  for (const w of found) {
+    if (ENGLISH.has(w)) english++;
+    if (OTHER_LANGUAGES.has(w)) other++;
+  }
+  const drop = english >= other ? ENGLISH : STOPWORDS;
+  return new Set(found.filter((w) => !drop.has(w)));
 }
 
 function intersectionSize(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
@@ -519,7 +531,7 @@ export function verify(
       }
       total += 1;
       const plain = sentence.replace(LIST_MARKER_RE, "");
-      const terms = contentTerms(sentence);
+      const terms = claimTerms(sentence);
       const numbers = numbersIn(plain);
       const polarity = statement(plain);
       const quoted = figures(plain);
