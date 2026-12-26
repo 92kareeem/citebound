@@ -50,7 +50,7 @@ through on the back of surrounding meta-language.
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
 from enum import Enum
 from typing import Any
@@ -129,6 +129,11 @@ _BARE_CITATION_RE = re.compile(
     r"^\(?(?:see\s+)?passages?\s+\d+(?:\s*(?:,\s*and|,|and|-|to)\s*\d+)*\)?\.?$", re.IGNORECASE
 )
 _HAS_DIGIT_RE = re.compile(r"\d")
+
+
+# A caller's own test of a claim against the evidence it rests on: an NLI
+# model, an LLM judge, a business rule. False rejects the claim.
+Check = Callable[[str, str], bool]
 
 
 class ClaimStatus(str, Enum):
@@ -398,7 +403,12 @@ def _minimal_support(
 
 
 def _best_supporting(
-    claim_terms: set[str], claim_numbers: set[str], candidates: Sequence[Passage], opt: _Options
+    claim_terms: set[str],
+    claim_numbers: set[str],
+    candidates: Sequence[Passage],
+    opt: _Options,
+    sentence: str,
+    checks: Sequence[Check],
 ) -> Passage | None:
     """The retrieved passage that best supports this claim, or None.
 
@@ -408,9 +418,21 @@ def _best_supporting(
     supporting = [
         p for p in candidates if _supported_by_group(claim_terms, claim_numbers, [p], opt)
     ]
-    if not supporting:
-        return None
-    return max(supporting, key=lambda p: _overlap(claim_terms, p))
+    supporting.sort(key=lambda p: _overlap(claim_terms, p), reverse=True)  # stable: first wins
+    return next((p for p in supporting if _passes(sentence, [p], checks)), None)
+
+
+def _passes(sentence: str, support: Sequence[Passage], checks: Sequence[Check]) -> bool:
+    evidence = "\n\n".join(p.evidence for p in support)
+    for check in checks:
+        result = check(sentence, evidence)
+        # A score or an un-awaited coroutine is truthy, and would approve
+        # every claim without anyone noticing.
+        if not isinstance(result, bool):
+            raise TypeError(f"a check must return True or False, not {type(result).__name__}")
+        if not result:
+            return False
+    return True
 
 
 # --------------------------------------------------------------------- gate
@@ -424,6 +446,7 @@ def verify(
     citation_style: CitationStyle = "tag",
     max_stripped_ratio: float = MAX_STRIPPED_RATIO,
     min_lexical_overlap: float = MIN_LEXICAL_OVERLAP,
+    checks: Sequence[Check] = (),
 ) -> Verdict:
     """Check an answer against the passages it was generated from.
 
@@ -433,6 +456,12 @@ def verify(
 
     ``citation_style="numeric"`` reads ``[1]``, ``[2, 3]`` as 1-based positions
     in ``passages`` and writes the verified answer back in that style.
+
+    ``checks`` adds your own tests, such as an NLI model, an LLM judge or
+    ``names_in_evidence``. Each is called as ``check(claim, evidence)`` and only
+    on claims that already passed the built-in ones, so it can reject a claim
+    but never rescue one. A rejected claim is tried against the other retrieved
+    passages, then stripped. An exception from a check propagates.
 
     Thresholds must be finite numbers in [0, 1]; invalid options raise
     ``ValueError`` before verification. Even at ``max_stripped_ratio=1``,
@@ -532,6 +561,11 @@ def verify(
                 if polarity_guard.allows(polarity, p) and unit_guard.allows(quoted, p)
             ]
             support = _minimal_support(terms, numbers, eligible, opt)
+            if support is not None and not _passes(sentence, support, checks):
+                # The smallest support may leave out a cited passage that
+                # holds what the check looks for, so ask about all of them.
+                whole = len(eligible) > len(support) and _passes(sentence, eligible, checks)
+                support = eligible if whole else None
             status = ClaimStatus.SUPPORTED
             if support is None:
                 # The passages it cites do not support it (or were never
@@ -544,7 +578,7 @@ def verify(
                     for p in passages
                     if polarity_guard.allows(polarity, p) and unit_guard.allows(quoted, p)
                 ]
-                found = _best_supporting(terms, numbers, eligible, opt)
+                found = _best_supporting(terms, numbers, eligible, opt, sentence, checks)
                 if found is None:
                     stripped += 1
                     missing = tuple(sorted(numbers - opt.question_numbers - _all_numbers(cited)))

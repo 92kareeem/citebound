@@ -14,11 +14,13 @@ from .citations import CitationStyle, normalize_citations, strip_citations
 from .grounding import (
     MAX_STRIPPED_RATIO,
     MIN_LEXICAL_OVERLAP,
+    Check,
     Claim,
     ClaimStatus,
     Verdict,
     verify,
 )
+from .names import names_in_evidence, unseen_names
 from .passages import Passage, from_langchain, from_llamaindex, passages_from_texts
 from .provenance import HASH_RECIPE, check_provenance, document_sha256, provenance_hash
 from .refusal import REFUSAL_SENTINEL, RefusalReason, is_refusal, refusal_text
@@ -30,6 +32,7 @@ __all__ = [
     "MAX_STRIPPED_RATIO",
     "MIN_LEXICAL_OVERLAP",
     "REFUSAL_SENTINEL",
+    "Check",
     "CitationStyle",
     "Claim",
     "ClaimStatus",
@@ -42,10 +45,12 @@ __all__ = [
     "from_langchain",
     "from_llamaindex",
     "is_refusal",
+    "names_in_evidence",
     "normalize_citations",
     "passages_from_texts",
     "provenance_hash",
     "refusal_text",
     "strip_citations",
+    "unseen_names",
     "verify",
 ]

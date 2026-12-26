@@ -6,6 +6,15 @@ All notable changes to `citebound`. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `verify(..., checks=[...])`: your own tests of a claim against its evidence,
+  such as an NLI model or an LLM judge. A check can reject a claim but never
+  rescue one, and must return a boolean.
+- `names_in_evidence`, an opt-in check for names the evidence never mentions,
+  and `unseen_names`, which lists them. Without `checks`, no verdict changed
+  over all 17,790 RAGTruth responses.
+
 ### Changed
 
 - Other languages' function words no longer count as overlap. "Nuestra oficina

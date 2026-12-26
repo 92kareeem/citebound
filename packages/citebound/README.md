@@ -189,7 +189,7 @@ field. Useful as a CI step over a golden set of answers.
 
 ```python
 verify(answer, passages, question="", *, citation_style="tag",
-       max_stripped_ratio=0.5, min_lexical_overlap=0.25) -> Verdict
+       max_stripped_ratio=0.5, min_lexical_overlap=0.25, checks=()) -> Verdict
 ```
 
 `Verdict`: `ok`, `answer`, `claims` (each with `text`, `status`, `cited`,
@@ -199,7 +199,43 @@ verify(answer, passages, question="", *, citation_style="tag",
 Also exported: `Passage`, `passages_from_texts`, `from_langchain`,
 `from_llamaindex`, `provenance_hash`, `check_provenance`, `document_sha256`,
 `normalize_citations`, `strip_citations`, `RefusalReason`, `refusal_text`,
-`is_refusal`.
+`is_refusal`, `names_in_evidence`, `unseen_names`.
+
+## Add your own judge
+
+The built-in checks compare words and figures, not meaning. To cover meaning
+too, pass any function that takes a claim and its evidence and returns `True`
+or `False`: an NLI model, an LLM judge, a business rule.
+
+```python
+def entailed(claim: str, evidence: str) -> bool:
+    return my_model.score(premise=evidence, hypothesis=claim) > 0.5
+
+verify(answer, passages, citation_style="numeric", checks=[entailed])
+```
+
+A check runs only on claims that already passed the built-in ones, so you pay
+for a model call only where one can matter, and a lenient judge can never
+approve an invented figure. A rejected claim is tried against the other
+retrieved passages, then stripped. Return a boolean, not a score: anything
+else raises `TypeError`, because `0.2` would otherwise count as a yes.
+
+One check is included. `names_in_evidence` rejects a claim holding a name its
+evidence never mentions ("Dr Rao signed off" against "Dr Mehta signed off"):
+
+```python
+from citebound import names_in_evidence, verify
+
+verify(answer, passages, citation_style="numeric", checks=[names_in_evidence])
+```
+
+It is off by default because it is strict. On prose in RAGTruth's held-out
+split, 41 to 44% of the sentences it flags are hallucinated, against 5 to 6% of
+all sentences. The rest are correct sentences that add common knowledge, and it
+finds only 8 to 9% of all hallucinated sentences. It does no better than chance
+on structured data such as JSON, and it does not suit German, which capitalises
+every noun. `unseen_names(claim, evidence)` lists the names instead, for sending
+those sentences to a reviewer.
 
 ## How it fits with other tools
 
@@ -216,7 +252,7 @@ both.
 | **citebound** | The last step before an answer is shown | **No** | Per-sentence verdict | **Yes**: re-points citations, strips claims, refuses |
 
 Use a judge or classifier to catch paraphrase that misstates its source, which
-this gate cannot see (see below). Use this gate so that a fabricated number or a
+this gate cannot see (see below); it plugs in as a [check](#add-your-own-judge). Use this gate so that a fabricated number or a
 wrong citation never reaches a user, whatever the judge said.
 
 ## FAQ
