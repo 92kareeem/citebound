@@ -42,6 +42,7 @@ import {
 } from "./py.js";
 import { isRefusal, RefusalReason, refusalText } from "./refusal.js";
 import { figures, UnitGuard } from "./units.js";
+import { words } from "./words.js";
 
 /** Refuse only if MOST of the answer is ungrounded. */
 export const MAX_STRIPPED_RATIO = 0.5;
@@ -51,7 +52,6 @@ export const MIN_LEXICAL_OVERLAP = 0.25;
 export const MIN_WORDS_PER_SENTENCE = 2;
 
 const NUMBER_RE = new RegExp(`[${D}][${D},]*\\.?[${D}]*`, "gu");
-const WORD_RE = /[A-Za-z]{2,}/g;
 // Markdown list markers, stripped before numbers are extracted, so "1. The
 // window is 30 days" is not read as a claim about the number one.
 const LIST_MARKER_RE = new RegExp(`^[${S}]*(?:[-*+]|[${D}]+[.)])[${S}]+`, "u");
@@ -239,7 +239,7 @@ function numbersIn(text: string): Set<string> {
 
 function contentTerms(text: string): Set<string> {
   const out = new Set<string>();
-  for (const w of findAll(WORD_RE, text)) {
+  for (const w of words(text)) {
     const lower = w.toLowerCase();
     if (!STOPWORDS.has(lower)) out.add(lower);
   }
@@ -308,7 +308,7 @@ function sentences(prose: string): string[] {
     let piece = strip(raw);
     if (!piece) continue;
     if (carry) piece = `${carry} ${piece}`;
-    if (findAll(WORD_RE, piece).length < MIN_WORDS_PER_SENTENCE) {
+    if (words(piece).length < MIN_WORDS_PER_SENTENCE) {
       carry = piece;
       continue;
     }
@@ -514,7 +514,7 @@ export function verify(
         acceptAsCommentary(strip(rstrip(sentence, ".")), tagIds, cited);
         continue;
       }
-      if (isLeadIn(sentence) || findAll(WORD_RE, sentence).length < MIN_WORDS_PER_SENTENCE) {
+      if (isLeadIn(sentence) || words(sentence).length < MIN_WORDS_PER_SENTENCE) {
         continue; // not a claim; counts neither for nor against
       }
       total += 1;

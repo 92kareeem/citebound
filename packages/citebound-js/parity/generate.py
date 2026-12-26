@@ -24,6 +24,7 @@ import dataclasses
 import json
 import random
 import sys
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +34,7 @@ sys.path.insert(0, str(PACKAGE / "src"))
 
 import citebound  # noqa: E402
 from citebound import citations, grounding, refusal  # noqa: E402
-from citebound.passages import Passage  # noqa: E402
+from citebound.passages import Passage, passages_from_texts  # noqa: E402
 
 GOLDEN = HERE / "golden.jsonl"
 SEED = 20261226
@@ -456,6 +457,81 @@ def generated_text(
     return out
 
 
+# Words in other scripts: where Python and JavaScript could cut or lower-case
+# a word differently (marks, NFKC, final sigma, dotted I, astral Han, numeric
+# letters, half-width kana). Facts per language, mutated and mixed.
+MULTILINGUAL_VERIFY = 400
+MULTI_FACTS = [
+    "ग्राहक {n} दिनों के भीतर धनवापसी का अनुरोध कर सकते हैं।",
+    "कर्मचारियों को हर साल {n} दिन की छुट्टी मिलती है।",
+    "வாடிக்கையாளர்கள் {n} நாட்களுக்குள் பணத்தைத் திரும்பப் பெறலாம்.",
+    "客户可在{n}天内申请退款。",
+    "国际订单的运费由买家承担，最多{n}美元。",
+    "お客様は購入後{n}日以内に返金を申請できます。",
+    "ｶｽﾀﾏｰｻﾎﾟｰﾄは{n}時間対応です。",
+    "ลูกค้าสามารถขอคืนเงินได้ภายใน {n} วัน",
+    "고객은 {n}일 이내에 환불을 요청할 수 있습니다.",
+    "Kunden können innerhalb von {n} Tagen eine Rückerstattung beantragen.",
+    "Los clientes pueden solicitar un reembolso en un plazo de {n} días.",
+    "Les employés reçoivent une prime de {n} € après la période d'essai.",
+    "Η ΕΤΑΙΡΕΙΑ ΔΙΝΕΙ {n} ΗΜΕΡΕΣ ΑΔΕΙΑΣ ΣΤΟΥΣ ΥΠΑΛΛΗΛΟΥΣ ΤΗΣ.",
+    "İSTANBUL OFİSİ {n} ÇALIŞANA SAHİPTİR.",
+    "DIE STRAẞE IST {n} KILOMETER LANG.",
+    "Annual ﬁnancial ﬁlings are certiﬁed within {n} days.",
+    "Ｔｈｅ ｑｕｏｔａ ｉｓ {n} ＧＢ per user.",
+    "Storage grows by {n} m² per office, Ⅻ floors in total.",
+    "العملاء يمكنهم طلب استرداد خلال {n} يومًا.",
+    "הַלָּקוֹחוֹת יְכוֹלִים לְבַקֵּשׁ הֶחְזֵר תּוֹךְ {n} יָמִים.",
+    "𠀀𠀁 archive holds {n} records 𪚥𪚥.",
+    "Пользователи получают {n} ГБ хранилища бесплатно.",
+]
+
+
+def _multi_variant(rng: random.Random, text: str) -> str:
+    choice = rng.randrange(8)
+    if choice == 0:
+        return unicodedata.normalize("NFD", text)
+    if choice == 1:
+        return text.upper()
+    if choice == 2:
+        return text.lower()
+    if choice == 3:  # drop or double a character inside a word
+        i = rng.randrange(len(text))
+        return text[:i] + text[i + 1 :] if rng.random() < 0.5 else text[:i] + text[i] + text[i:]
+    if choice == 4:  # a mark with nothing to sit on
+        return text.replace(" ", " \u0301", 1)
+    return text
+
+
+def generated_multilingual(rng: random.Random) -> list[dict[str, Any]]:
+    out = []
+    for i in range(MULTILINGUAL_VERIFY):
+        n_passages = rng.randint(1, 3)
+        templates = [rng.choice(MULTI_FACTS) for _ in range(n_passages)]
+        figures = [number(rng) for _ in range(n_passages)]
+        texts = [t.format(n=f) for t, f in zip(templates, figures, strict=True)]
+        passages = passages_from_texts([_multi_variant(rng, t) for t in texts])
+        parts = []
+        for _ in range(rng.randint(1, 3)):
+            j = rng.randrange(n_passages)
+            r = rng.random()
+            if r < 0.5:
+                sentence = texts[j]
+            elif r < 0.7:  # another figure
+                sentence = templates[j].format(n=number(rng))
+            elif r < 0.85:  # another language's fact
+                sentence = rng.choice(MULTI_FACTS).format(n=figures[j])
+            else:
+                sentence = _multi_variant(rng, texts[j])
+            sentence = sentence.rstrip(".。।")
+            cited = rng.choice([j + 1, j + 1, rng.randint(1, n_passages + 1)])
+            parts.append(f"{sentence} [{cited}]{rng.choice(['.', '。', '।', ''])}")
+        answer = rng.choice([" ", "\n", ""]).join(parts)
+        question = rng.choice(["", "", texts[0][:12], "返金は何日以内ですか？"])
+        out.append(verify_record(f"multilingual:{i}", answer, passages, question))
+    return out
+
+
 # --------------------------------------------------------------------- main
 
 
@@ -464,6 +540,7 @@ def build() -> str:
     generated = generated_verify(random.Random(SEED))
     records += generated
     records += generated_text(random.Random(SEED + 1), generated)
+    records += generated_multilingual(random.Random(SEED + 2))
     seen: set[str] = set()
     lines = []
     for r in records:

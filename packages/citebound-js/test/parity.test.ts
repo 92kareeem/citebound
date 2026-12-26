@@ -70,7 +70,7 @@ const canonical = (x: unknown) => JSON.stringify(x);
 describe("parity with the Python library", () => {
   it("has a golden file covering every source", () => {
     const sources = new Set(records.map((r) => r.source.split(":")[0]));
-    expect([...sources].sort()).toEqual(["benchmark", "generated", "tests", "text"]);
+    expect([...sources].sort()).toEqual(["benchmark", "generated", "multilingual", "tests", "text"]);
     expect(records.length).toBeGreaterThan(2000);
   });
 
