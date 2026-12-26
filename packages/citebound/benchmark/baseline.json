@@ -36,8 +36,8 @@
   },
   "multilingual": {
     "false_accept": 0,
-    "false_refuse": 2,
-    "pairs_ok": 3
+    "false_refuse": 0,
+    "pairs_ok": 5
   },
   "negation": {
     "false_accept": 0,
