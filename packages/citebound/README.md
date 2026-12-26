@@ -315,11 +315,10 @@ python benchmark/run.py --dir benchmark/derived   # derived from RAGTruth
 - Not a retriever quality metric. If the right passage was never retrieved, the
   gate refuses correctly and tells you nothing about why. That is what the
   casebook and gap report in Citebound are for.
-- English-only polarity guard and stop words. Words are matched in any
-  script (Chinese, Japanese and Thai on character pairs), so the overlap,
-  number, unit and citation checks work in other languages, but the polarity
-  guard does not, and other languages' function words count as overlap.
-  Contributions welcome, with a test.
+- English-only polarity guard. Words are matched in any script (Chinese,
+  Japanese and Thai on character pairs), with function-word lists for ten
+  languages; elsewhere function words count as overlap. Contributions
+  welcome, with a test.
 
 ## License
 

@@ -460,7 +460,7 @@ No. Those judge *meaning*. Citebound checks *evidence*. Run them for evaluation 
 Not yet. With nothing cited there's nothing to check, and Citebound fails closed. Add [the prompt above](#the-prompt-make-answers-checkable), or the MCP server's `cite_for_verification` prompt.
 
 ### Does it work in languages other than English?
-Yes, for the number, citation, unit and word-overlap checks. Words are matched in any script: accented Latin, Cyrillic, Greek, Arabic, Hebrew, Devanagari and other Indic scripts, and Chinese, Japanese and Thai (which have no spaces between words, so they are matched on character pairs). Two parts are still English-only: the polarity guard (negation, modality, comparison, time order), and the stop-word list, so in other languages function words like "en" or "los" count as overlap. Contributions are welcome.
+Yes, for the number, citation, unit and word-overlap checks. Words are matched in any script: accented Latin, Cyrillic, Greek, Arabic, Hebrew, Devanagari and other Indic scripts, and Chinese, Japanese and Thai (which have no spaces between words, so they are matched on character pairs). Function words ("the", "los", "und", "и") don't count as overlap in English, Spanish, Portuguese, French, German, Italian, Dutch, Russian, Hindi and Arabic. The polarity guard (negation, modality, comparison, time order) is still English-only. Contributions are welcome.
 
 ### Can I use it in a commercial product?
 Yes. The `citebound` library and the `citebound-mcp` server are **Apache-2.0**. Only the optional reference platform is AGPL-3.0.
@@ -574,7 +574,7 @@ Every non-obvious choice is written down with the measurement behind it and the 
 These are stated plainly, because a system whose guarantees are precisely scoped is more trustworthy than one whose guarantees are overstated.
 
 - **The gate is lexical, not semantic.** It catches invented figures, fabricated citations, flipped operators, and claims unrelated to their evidence. It doesn't catch a faithful-looking paraphrase. The derived benchmark measures exactly what that costs.
-- **Polarity and stop words are English-only.** Words are matched in any script, so the overlap, number, unit and citation checks work in other languages. The polarity guard doesn't, and other languages' function words count as overlap.
+- **The polarity guard is English-only.** The overlap, number, unit and citation checks work in any script, with function-word lists for ten languages; in other languages function words count as overlap.
 - **One claim per sentence.** Claim decomposition isn't implemented, so a sentence that's only half supported is judged as a whole.
 - **Supersession isn't modelled.** If two documents give different refund windows, both are treated as evidence.
 - **Platform gaps:**
@@ -610,7 +610,7 @@ docs/                          system guide, ADRs, learning path
 **The most valuable contribution is a case the gate gets wrong.** Reduce it to a minimal pair: one claim that must be rejected, and one near-identical claim that must be kept. Then add it to `benchmark/cases.jsonl`. That's how every guard in this repo started.
 
 Good places to help:
-- 🌍 **Multilingual support**: stop-word lists and polarity operators for languages other than English
+- 🌍 **Multilingual support**: polarity operators for languages other than English, and more stop-word lists
 - ✂️ **Claim decomposition**: splitting compound sentences into separately checkable claims
 - 🔌 **Adapters**: more retriever and framework integrations
 - 📊 **Benchmarks**: more real-world minimal pairs from your own domain

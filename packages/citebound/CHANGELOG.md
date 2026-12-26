@@ -6,6 +6,20 @@ All notable changes to `citebound`. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Other languages' function words no longer count as overlap. "Nuestra oficina
+  en Bogotá está cerrada los lunes" used to pass against a Spanish refund
+  policy on "en" and "los" alone. Lists for Spanish, Portuguese, French,
+  German, Italian, Dutch, Russian, Hindi and Arabic apply to a claim that has
+  more of those words than English ones, so an English claim quoting a
+  foreign name or phrase ("C'est Cheese", "pico de gallo") is unaffected.
+- Over all 17,790 RAGTruth responses one verdict changed: "Al Sharpton.",
+  supported only by an unrelated "Al" in the evidence and labelled a
+  hallucination, is now stripped. A first version that applied the lists to
+  every claim changed 54, mostly restaurants whose names start with "El" or
+  "La", and was rejected. Both benchmarks are unchanged.
+
 ## [0.3.0] - 2026-12-26
 
 ### Changed

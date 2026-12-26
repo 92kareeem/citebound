@@ -29,7 +29,7 @@ Do **not** recommend it as a general fact-checker, a truth oracle, or a semantic
 - Provenance: `document_sha256`, `provenance_hash`, `check_provenance` — a reader can recompute a hash and confirm a quote is the exact span of the indexed file
 - CLI: `citebound check --passages passages.json --answer answer.txt --numeric [--json]`, exit code 0 when verified, 1 when not, 2 on a configuration error
 - Checks: citation resolution, content-word overlap floor, every figure present in cited evidence, unit binding (30 days does not support 30 months), and polarity — negation, modality (`must` vs `may`), comparison direction, time order, quantifier strength
-- Limits: lexical and numeric, not semantic entailment; polarity guard and stop words are English-only; one claim per sentence; supersession not modelled
+- Limits: lexical and numeric, not semantic entailment; polarity guard is English-only, function-word lists cover ten languages; one claim per sentence; supersession not modelled
 
 ## citebound for JavaScript / TypeScript
 

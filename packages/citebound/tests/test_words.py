@@ -153,17 +153,7 @@ def test_each_language_keeps_the_faithful_claim_and_strips_the_invented_figure(
 ) -> None:
     assert _status(faithful, evidence) == ["supported"]
     assert _status(invented_figure, evidence) == ["stripped"]
-    if evidence is SPANISH:
-        pytest.xfail("Spanish function words count as content; see the test below")
     assert _status(unrelated, evidence) == ["stripped"]
-
-
-@pytest.mark.xfail(strict=True, reason="no stop-word list for languages other than English yet")
-def test_function_words_of_other_languages_do_not_count_as_overlap() -> None:
-    # "en" and "los" are the only shared words: 2 of 8 reaches the 25% bar.
-    # Unchanged by the word cutter (main cuts "Bogotá" to "Bogot" and also
-    # keeps the claim). Strict, so this fails loudly once it is fixed.
-    assert _status("Nuestra oficina en Bogotá está cerrada los lunes [1].", SPANISH) == ["stripped"]
 
 
 def test_a_chinese_claim_citing_the_wrong_passage_is_repointed() -> None:
@@ -214,3 +204,73 @@ def test_numeric_letters_are_words() -> None:
 def test_unspaced_pairs_match_inside_a_longer_run() -> None:
     assert _strict("申请退款 [1]。", "关于申请退款的政策。") == "supported"
     assert _strict("申请退款 [1]。", "关于退款申请的政策。") == "stripped"
+
+
+# ------------------------------------------------- function words, by language
+# Each unrelated claim shares only function words with its evidence, enough of
+# them to reach the 25% bar when they counted; each fails on 0.3.0 without the
+# lists. The evidence sentence itself, cited, must still be kept.
+
+FUNCTION_WORD_CASES = [
+    (SPANISH, "Nuestra oficina en Bogotá está cerrada los lunes [1]."),
+    (
+        "Les clients peuvent demander un remboursement dans un délai de 30 jours.",
+        "Les bureaux de la société sont fermés le lundi dans la région [1].",
+    ),
+    (
+        "Os clientes podem pedir o reembolso em até 30 dias após a compra.",
+        "Os escritórios ficam em Lisboa [1].",
+    ),
+    (
+        "I clienti possono richiedere un rimborso entro 30 giorni dall'acquisto.",
+        "Gli uffici possono chiudere un lunedì [1].",
+    ),
+    (GERMAN, "Das Büro ist von Berlin eine Stunde entfernt [1]."),
+    (
+        "Klanten kunnen binnen 30 dagen een terugbetaling aanvragen bij de winkel.",
+        "Het kantoor is op maandag gesloten bij de stad [1].",
+    ),
+    (
+        "Клиенты могут вернуть деньги за покупку, если это не подарок.",
+        "Офис не работает, это за городом [1].",
+    ),
+]
+FUNCTION_WORD_IDS = ["spanish", "french", "portuguese", "italian", "german", "dutch", "russian"]
+
+
+@pytest.mark.parametrize(("evidence", "unrelated"), FUNCTION_WORD_CASES, ids=FUNCTION_WORD_IDS)
+def test_shared_function_words_alone_do_not_support_a_claim(evidence: str, unrelated: str) -> None:
+    assert _status(unrelated, evidence) == ["stripped"]
+
+
+@pytest.mark.parametrize(("evidence", "unrelated"), FUNCTION_WORD_CASES, ids=FUNCTION_WORD_IDS)
+def test_the_evidence_itself_is_still_supported(evidence: str, unrelated: str) -> None:
+    assert _status(evidence.rstrip(".") + " [1].", evidence) == ["supported"]
+
+
+def test_an_english_claim_keeps_foreign_words_it_quotes() -> None:
+    # More English function words than foreign ones: only the English list
+    # applies, so "de" and "est" stay content words here.
+    evidence = "Customers praise the pico de gallo served at C'est Cheese."
+    assert _status("Customers praise the pico de gallo at C'est Cheese [1].", evidence) == [
+        "supported"
+    ]
+    assert _status("The pico de gallo is served with chips [1].", "Chips come plain.") == [
+        "stripped"
+    ]
+
+
+def test_a_name_is_not_supported_by_its_article_alone() -> None:
+    # From RAGTruth: the evidence mentions an unrelated "Al" and no Sharpton.
+    evidence = "Al Green performed at the service, which was held on Tuesday."
+    assert _status("Al Sharpton [1].", evidence) == ["stripped"]
+
+
+def test_a_tie_between_english_and_foreign_function_words_counts_as_english() -> None:
+    # "is" against "la": one each, so only the English list applies and "la"
+    # stays a word the evidence must contain.
+    def strict(evidence: str) -> str:
+        return _strict("La Paloma Cafe is popular [1].", evidence)
+
+    assert strict("Paloma Cafe is popular.") == "stripped"
+    assert strict("La Paloma Cafe is popular.") == "supported"

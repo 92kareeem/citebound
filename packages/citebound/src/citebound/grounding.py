@@ -65,6 +65,7 @@ from .citations import (
 from .passages import Passage, _with_ids
 from .polarity import PolarityGuard, statement
 from .refusal import RefusalReason, is_refusal, refusal_text
+from .stopwords import ENGLISH, OTHER_LANGUAGES, STOPWORDS
 from .units import UnitGuard, figures
 from .words import words
 
@@ -128,63 +129,6 @@ _BARE_CITATION_RE = re.compile(
     r"^\(?(?:see\s+)?passages?\s+\d+(?:\s*(?:,\s*and|,|and|-|to)\s*\d+)*\)?\.?$", re.IGNORECASE
 )
 _HAS_DIGIT_RE = re.compile(r"\d")
-
-_STOPWORDS = frozenset(
-    {
-        "a",
-        "an",
-        "and",
-        "are",
-        "as",
-        "at",
-        "be",
-        "been",
-        "but",
-        "by",
-        "can",
-        "do",
-        "does",
-        "for",
-        "from",
-        "had",
-        "has",
-        "have",
-        "if",
-        "in",
-        "into",
-        "is",
-        "it",
-        "its",
-        "may",
-        "must",
-        "not",
-        "of",
-        "on",
-        "or",
-        "should",
-        "that",
-        "the",
-        "their",
-        "there",
-        "these",
-        "this",
-        "to",
-        "was",
-        "were",
-        "will",
-        "with",
-        "you",
-        "your",
-        "we",
-        "our",
-        "they",
-        "them",
-        "he",
-        "she",
-        "his",
-        "her",
-    }
-)
 
 
 class ClaimStatus(str, Enum):
@@ -280,7 +224,23 @@ def _numbers_in(text: str) -> set[str]:
 
 
 def _content_terms(text: str) -> set[str]:
-    return {w.lower() for w in words(text) if w.lower() not in _STOPWORDS}
+    return {w.lower() for w in words(text) if w.lower() not in ENGLISH}
+
+
+def _claim_terms(text: str) -> set[str]:
+    """A claim's content words, without the function words of its language.
+
+    A claim with more of another language's function words than English ones
+    loses those too. English claims lose only the English list, exactly as
+    before, so a foreign phrase quoted in English ("pico de gallo", "C'est
+    Cheese", "al-Qaeda") keeps its words. Only the claim's side needs this:
+    overlap is the share of the claim's words found in the evidence.
+    """
+    found = [w.lower() for w in words(text)]
+    english = sum(w in ENGLISH for w in found)
+    other = sum(w in OTHER_LANGUAGES for w in found)
+    drop = ENGLISH if english >= other else STOPWORDS
+    return {w for w in found if w not in drop}
 
 
 def _overlap(claim_terms: set[str], passage: Passage) -> float:
@@ -562,7 +522,7 @@ def verify(
                 continue  # not a claim; counts neither for nor against
             total += 1
             plain = _LIST_MARKER_RE.sub("", sentence)
-            terms = _content_terms(sentence)
+            terms = _claim_terms(sentence)
             numbers = _numbers_in(plain)
             polarity = statement(plain)
             quoted = figures(plain)
