@@ -22,6 +22,8 @@
 ### **[🧪 Try it in your browser →](https://92kareeem.github.io/citebound/)**
 <sub>Runs locally in your browser, with the same verdicts as the Python package. Nothing you paste is uploaded.</sub>
 
+<a href="https://92kareeem.github.io/citebound/"><img src="docs/assets/playground-demo.gif" width="800" alt="The citebound playground checking an answer as it is typed: a citation pointing at the wrong passage is re-pointed, a sentence with an invented figure is stripped, and changing 30 days to 90 days gets the whole answer refused"></a>
+
 [Quickstart](#quickstart) · [How it works](#how-it-works) · [Integrations](#integrations) · [MCP server](#mcp-server-for-claude-cursor-vs-code-and-any-agent) · [Accuracy](#how-accurate-is-it-really) · [Comparison](#citebound-vs-llm-judges-classifiers-and-guardrail-frameworks) · [FAQ](#faq) · [Reference platform](#the-reference-platform)
 
 </div>
