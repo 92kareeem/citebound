@@ -1,0 +1,160 @@
+# citebound (JavaScript / TypeScript)
+
+**Verify every citation and every number in an LLM answer before your users see it.**
+
+citebound checks each sentence of a RAG or agent answer against the passage that
+sentence cites. Claims the evidence supports are kept, citations that point at the
+wrong passage are **re-pointed**, unsupported sentences are **stripped**, and an
+answer that is mostly unsupported is **refused** with a reason code. No model call,
+no API key, no network, zero dependencies, and the same verdict on every run.
+
+This is the TypeScript port of the [Python library](https://github.com/92kareeem/citebound/tree/main/packages/citebound).
+**Its verdicts are identical**: CI replays more than 2,400 recorded Python verdicts
+(every benchmark case, every input from the Python test suite, and generated
+cases aimed at Unicode digits, whitespace and case) and fails on any difference.
+
+```bash
+npm install citebound
+```
+
+Node 18+, browsers and edge runtimes (Vercel, Cloudflare Workers, Deno, Bun). ESM
+and CommonJS, with types.
+
+## Quickstart
+
+```ts
+import { verify, passagesFromTexts } from "citebound";
+
+const passages = passagesFromTexts([
+  "Customers may request a refund within 30 days of purchase.",
+  "Refunds are paid to the original payment method within 5 business days.",
+]);
+
+const v = verify(
+  "You can ask for a refund within 60 days [1]. The money arrives within 5 business days [1].",
+  passages,
+  "",
+  { citationStyle: "numeric" },
+);
+
+v.ok;                 // true: half the claims survived, within the default limit
+v.claims;             // "60 days": stripped, the figure is in no passage
+                      // "5 business days": repaired, it cited [1] but only [2] says it
+v.repairedCitations;  // 1
+v.safeText();         // "The money arrives within 5 business days [2]."
+```
+
+The invented refund window never reaches the user, and the surviving sentence
+now cites the passage that actually supports it. `safeText()` is the one string
+to show a user: the verified answer when it passed, otherwise a refusal
+generated from the reason code. A draft the gate rejected is never returned.
+
+## With the Vercel AI SDK
+
+```ts
+import { generateText } from "ai";
+import { verify, passagesFromTexts, REFUSAL_SENTINEL } from "citebound";
+
+const passages = passagesFromTexts(chunks.map((c) => c.text));
+const context = passages.map((p, i) => `[${i + 1}] ${p.text}`).join("\n");
+
+const { text } = await generateText({
+  model, // any AI SDK model
+  system:
+    "Answer only from the numbered passages. Cite each sentence as [1], [2]. " +
+    `If they do not answer the question, reply exactly ${REFUSAL_SENTINEL}.`,
+  prompt: `${context}\n\nQuestion: ${question}`,
+});
+
+const verdict = verify(text, passages, question, { citationStyle: "numeric" });
+return verdict.safeText(); // the verified answer, or a safe refusal
+```
+
+Pass the `question`: a number the user asked about ("is 20 days within the
+window?") may be echoed in the answer without being in the evidence.
+
+## With LangChain.js or LlamaIndex.TS
+
+```ts
+import { fromLangchain, fromLlamaindex, verify } from "citebound";
+
+const docs = await retriever.invoke(question);   // LangChain.js Document[]
+const passages = fromLangchain(docs);            // ids, source, page, offsets from metadata
+
+const nodes = await llamaRetriever.retrieve(question); // NodeWithScore[]
+const fromNodes = fromLlamaindex(nodes);
+
+const verdict = verify(answer, passages, question, { citationStyle: "numeric" });
+```
+
+The adapters are duck-typed, so citebound depends on neither framework.
+
+## What it checks
+
+| The sentence... | Outcome |
+|---|---|
+| is supported by the passages it cites | **supported**: kept as written |
+| fails its cited passages, but another retrieved passage supports it | **repaired**: kept, citation re-pointed |
+| is supported by nothing retrieved | **stripped**: removed |
+
+Support means: enough of the sentence's content words appear in the cited
+evidence, **every figure** in the sentence appears there, the evidence does not
+state the opposite polarity ("not permitted" vs "permitted", "must" vs "may",
+"before" vs "after"), and it does not quote the same figure with a different
+unit ("3 days" vs "3 months"). If more than `maxStrippedRatio` (default 0.5) of
+the sentences are stripped, the verdict is `ok: false`.
+
+Citations may be numeric (`[1]`, `[2, 3]`, `【1】`) with
+`citationStyle: "numeric"`, or tags (`[chunk:<id>]`, the default).
+
+## How accurate is it
+
+Because the verdicts are identical, the Python library's published
+[benchmarks](https://github.com/92kareeem/citebound/tree/main/packages/citebound/benchmark)
+apply unchanged, and every benchmark case is part of this package's parity suite.
+
+| Metric | Hand-written, 52 pairs | **Derived from RAGTruth, 134 pairs** |
+|---|---|---|
+| Pair accuracy | 60% (31 of 52) | **24% (32 of 134)** |
+| Wrong claims caught | 34 of 51 | 39 of 134 |
+| Right claims dropped | 5 of 53 | 20 of 134 |
+
+**Read 24% as the share of real, human-labelled hallucinations a deterministic
+layer catches on its own, never as a detection rate.** It checks evidence, not
+meaning: strong on fabricated figures, wrong citations, negation and swapped
+units; weak on paraphrase. Use it as a floor under an LLM judge or an NLI model,
+not as a replacement for one.
+
+## API
+
+- `verify(answer, passages, question?, { citationStyle?, maxStrippedRatio?, minLexicalOverlap? })` returns a `Verdict`
+- `Verdict`: `ok`, `passed`, `answer`, `claims`, `stripped`, `strippedRatio`, `citedIds`,
+  `repairedCitations`, `refusal`, `isRefusal`, `safeText()`, `toDict()`
+  (`JSON.stringify(verdict)` gives the same JSON as the Python library's `to_dict()`)
+- `Passage`, `passagesFromTexts`, `fromLangchain`, `fromLlamaindex`
+- `isRefusal`, `REFUSAL_SENTINEL`, `RefusalReason`, `refusalText`
+- `normalizeCitations`, `stripCitations`, `numericToTags`, `tagsToNumeric`
+- `provenanceHash`, `documentSha256`, `checkProvenance`, `HASH_RECIPE`: a
+  citation hash anyone can recompute, the same in both languages
+
+A CLI with the same flags as the Python one:
+
+```bash
+echo "Refunds take 30 days [1]." | npx citebound check --passages passages.json --numeric --json
+```
+
+## Parity with Python
+
+`parity/generate.py` runs the Python library over every benchmark case, every
+`verify()` call its test suite makes, and seeded generated cases, writing the
+outputs to `parity/golden.jsonl`. The test suite replays each record and
+requires byte-identical JSON. CI regenerates the file and fails if it changed,
+so the two implementations cannot drift apart.
+
+Python and JavaScript regexes disagree on `\w`, `\d`, `\s`, `\b`, `$` and
+case-insensitive `i`; `src/py.ts` spells out Python's meaning for each, and the
+suite fails if any of them is replaced by the JavaScript default.
+
+## License
+
+Apache-2.0.
