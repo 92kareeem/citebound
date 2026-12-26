@@ -1,9 +1,9 @@
 name: playground
 
 # The browser playground at https://92kareeem.github.io/citebound/ runs the
-# citebound wheel built from this checkout inside Pyodide. Every pull
-# request that touches it is built and exercised in a real browser; main is
-# deployed to GitHub Pages.
+# citebound TypeScript package built from this checkout, and checks it against
+# the Python package in a real browser. Every pull request that touches either
+# is built and exercised; main is deployed to GitHub Pages.
 
 on:
   push:
@@ -11,11 +11,13 @@ on:
     paths:
       - "playground/**"
       - "packages/citebound/**"
+      - "packages/citebound-js/**"
       - ".github/workflows/pages.yml"
   pull_request:
     paths:
       - "playground/**"
       - "packages/citebound/**"
+      - "packages/citebound-js/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -35,10 +37,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install build playwright==1.49.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: packages/citebound-js/package-lock.json
+      - run: pip install playwright==1.49.1
       - run: python playground/build.py
       - run: playwright install --with-deps chromium
-      - name: The page loads the wheel and verifies every example
+      - name: The page verifies every example and matches the Python package
         run: python playground/test_playground.py
       - uses: actions/upload-pages-artifact@v3
         with:

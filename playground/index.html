@@ -83,7 +83,7 @@
         "name": "Does it need a GPU, an API key or network access?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "No. citebound is pure Python with no dependencies and makes no model call, so it runs anywhere Python 3.10+ runs, including offline and air-gapped hosts, and in this page through Pyodide."
+          "text": "No. citebound is pure Python with no dependencies and makes no model call, so it runs anywhere Python 3.10+ runs, including offline and air-gapped hosts. This page runs its TypeScript port, which CI checks returns the same verdicts."
         }
       },
       {
@@ -107,7 +107,7 @@
       <span class="logo" aria-hidden="true"></span>
       <div>
         <h1>citebound <span class="muted">playground</span></h1>
-        <p class="tagline">Check a RAG answer against the passages it cites. No model, no upload: the real <code>citebound</code> package runs in your browser.</p>
+        <p class="tagline">Check a RAG answer against the passages it cites. No model, no upload: <code>citebound</code> runs in your browser.</p>
       </div>
     </div>
     <nav class="links">
@@ -117,7 +117,7 @@
     </nav>
   </header>
 
-  <div id="status" class="status" role="status" aria-live="polite">Loading the Python runtime (about 10 MB on the first visit, cached afterwards)…</div>
+  <div id="status" class="status" role="status" aria-live="polite">Loading the checker…</div>
 
   <main class="grid">
     <section class="inputs" aria-label="Inputs">
@@ -212,7 +212,7 @@ print(verdict.ok, verdict.safe_text())</code></pre>
       </details>
       <details>
         <summary>Does it need a GPU, an API key or network access?</summary>
-        <p>No. citebound is pure Python with no dependencies and makes no model call, so it runs anywhere Python 3.10+ runs, including offline and air-gapped hosts, and in this page through Pyodide.</p>
+        <p>No. citebound is pure Python with no dependencies and makes no model call, so it runs anywhere Python 3.10+ runs, including offline and air-gapped hosts. This page runs its TypeScript port, which CI checks returns the same verdicts.</p>
       </details>
       <details>
         <summary>Is it a replacement for Ragas, DeepEval or an NLI model?</summary>
@@ -221,7 +221,7 @@ print(verdict.ok, verdict.safe_text())</code></pre>
   </section>
 
   <footer class="foot">
-    <p>Everything runs in this tab through <a href="https://pyodide.org" rel="noopener">Pyodide</a>; your text never leaves the browser. The playground installs the same wheel that is published to PyPI, so a result here is the result <code>pip install citebound</code> gives. The gate checks numbers and word overlap, not meaning: pair it with a judge model for paraphrase. <a href="https://github.com/92kareeem/citebound/issues/new?template=gate_wrong_verdict.yml" rel="noopener">Got a wrong verdict? Report it</a> and it becomes a test.</p>
+    <p>Everything runs in this tab; your text never leaves the browser. The page runs citebound's TypeScript port, built from the same commit as the Python package; CI replays thousands of Python verdicts against it and requires every one to match, so a result here is the result <code>pip install citebound</code> gives. The gate checks numbers and word overlap, not meaning: pair it with a judge model for paraphrase. <a href="https://github.com/92kareeem/citebound/issues/new?template=gate_wrong_verdict.yml" rel="noopener">Got a wrong verdict? Report it</a> and it becomes a test.</p>
     <p class="muted" id="version"></p>
   </footer>
 

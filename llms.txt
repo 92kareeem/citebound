@@ -58,7 +58,7 @@ Pair accuracy credits a pair only when the wrong claim is rejected and its near-
 
 ## Browser playground
 
-https://92kareeem.github.io/citebound/ — runs the real library in Pyodide. Nothing is uploaded.
+https://92kareeem.github.io/citebound/ — runs the library in the browser (the TypeScript port, same verdicts as Python). Nothing is uploaded.
 
 ## Links
 

@@ -1,6 +1,6 @@
 // citebound playground. Plain JavaScript, no framework, no build step.
-// The page is static; the only network requests are the Pyodide runtime from
-// the CDN and the wheel served next to this file. Input text is never sent
+// The page is static and makes no request to another origin: the checker is a
+// few small modules served next to this file. Input text is never sent
 // anywhere: the worker (worker.js) verifies it inside the browser.
 
 "use strict";
@@ -200,8 +200,8 @@
   function offlineHelp(message) {
     const frag = document.createDocumentFragment();
     frag.append(
-      "The browser runtime could not be loaded (" + message + "). " +
-        "This usually means the CDN is blocked on your network. The package itself needs nothing but Python: ",
+      "The checker could not be loaded in this browser (" + message + "). " +
+        "It needs a browser from 2023 or later. The package itself needs nothing but Python: ",
     );
     const code = document.createElement("code");
     code.textContent = "pip install citebound";
@@ -215,25 +215,23 @@
       const res = await fetch("manifest.json", { cache: "no-cache" });
       if (!res.ok) throw new Error("manifest.json returned " + res.status);
       manifest = await res.json();
-      if (!manifest || typeof manifest.wheel !== "string") throw new Error("manifest.json has no wheel");
+      if (!manifest || typeof manifest.version !== "string") throw new Error("manifest.json has no version");
     } catch (err) {
       setStatus(offlineHelp(err.message), "error");
       return;
     }
 
-    const wheelUrl = new URL(manifest.wheel, document.baseURI).href;
-    worker = new Worker("worker.js");
+    worker = new Worker("worker.js", { type: "module" });
     worker.onmessage = (event) => {
       const msg = event.data || {};
       if (msg.type === "status") {
         setStatus(msg.text);
       } else if (msg.type === "ready") {
         ready = true;
-        setStatus(
-          `Ready. citebound ${msg.packageVersion} on Python ${msg.pythonVersion} (Pyodide ${msg.pyodideVersion}), running in this tab.`,
-          "ready",
-        );
-        els.version.textContent = `citebound ${msg.packageVersion} · built ${manifest.built || "locally"}`;
+        setStatus("Ready. Running in this tab: nothing you paste leaves the browser.", "ready");
+        els.version.textContent =
+          `citebound ${msg.packageVersion} for JavaScript, verdicts identical to citebound ` +
+          `${manifest.python_version} for Python · built ${manifest.built || "locally"}`;
         scheduleVerify(0);
       } else if (msg.type === "result") {
         if (msg.id !== pendingId) return; // stale
@@ -252,7 +250,7 @@
       ready = false;
       setStatus(offlineHelp(event.message || "worker error"), "error");
     };
-    worker.postMessage({ type: "init", wheelUrl });
+    worker.postMessage({ type: "init" });
   }
 
   function scheduleVerify(delay = 250) {
