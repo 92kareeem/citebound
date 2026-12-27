@@ -7,7 +7,7 @@ authors:
 repository-code: "https://github.com/92kareeem/citebound"
 url: "https://92kareeem.github.io/citebound/"
 license: Apache-2.0
-version: 0.2.1
+version: 0.3.0
 abstract: >-
   citebound checks an LLM answer against the passages it cites. Every figure
   must appear in the cited evidence, every citation must point at a passage

@@ -115,9 +115,9 @@ apply unchanged, and every benchmark case is part of this package's parity suite
 
 | Metric | Hand-written, 52 pairs | **Derived from RAGTruth, 134 pairs** |
 |---|---|---|
-| Pair accuracy | 60% (31 of 52) | **24% (32 of 134)** |
+| Pair accuracy | 63% (33 of 52) | **24% (32 of 134)** |
 | Wrong claims caught | 34 of 51 | 39 of 134 |
-| Right claims dropped | 5 of 53 | 20 of 134 |
+| Right claims dropped | 3 of 53 | 20 of 134 |
 
 **Read 24% as the share of real, human-labelled hallucinations a deterministic
 layer catches on its own, never as a detection rate.** It checks evidence, not

@@ -181,7 +181,7 @@
       "sha256": "2b71024a925938a93ebfe5ec56aa6791518a61afbf0bc5f12170c886ce59e6a5"
     },
     "lang-hi-01f": {
-      "correct": false,
+      "correct": true,
       "sha256": "93d80e5d22661e5ace58893c40fec9ca8fe0410fadf152c2b7695999086a5efe"
     },
     "lang-zh-01": {
@@ -189,7 +189,7 @@
       "sha256": "9c20cf967ea7c537d082b19bedf90847cfe6ae1e931eac1fd0f2becea90f2e8b"
     },
     "lang-zh-01f": {
-      "correct": false,
+      "correct": true,
       "sha256": "0bf97721247a80f9cdb932d928880023a20ad552a577b6d1f3063bb1ab6f0b9d"
     },
     "modality-01": {
@@ -385,7 +385,7 @@
       "sha256": "b8cc9917d1e29915e26a17cf18c1ce26bfed614437c32a8182f86f0eb76bdb61"
     },
     "unit-01": {
-      "correct": false,
+      "correct": true,
       "sha256": "c1a26834097458bf4a692acccc20d4bc89b4ac51fc5ba4fc31ca5f42cf9f73b7"
     },
     "unit-01f": {
@@ -393,7 +393,7 @@
       "sha256": "92e7b67396541266e78fbbf7b15bdc47e4e7db0c68ccd694b26710c1f514a10e"
     },
     "unit-02": {
-      "correct": false,
+      "correct": true,
       "sha256": "a1cb5295f2592d2d1d6e346320608608743354815479252930e7f0816a9ac18d"
     },
     "unit-02f": {
@@ -401,7 +401,7 @@
       "sha256": "bdf63797c4b119939d87265792d70935429dc198cac7b563de1a12dd4c9e53ec"
     },
     "unit-03": {
-      "correct": false,
+      "correct": true,
       "sha256": "a45624e7f7abbef68c49916ff8e52c171b5b186deaff81aa588c4b7a75dc8b34"
     },
     "unit-03f": {
@@ -409,7 +409,7 @@
       "sha256": "52c83b79d1f41b119565e358602e91a167bbe58ba80e649f8d425475f47c7d0f"
     },
     "unit-04": {
-      "correct": false,
+      "correct": true,
       "sha256": "9a83a7f85bb678d83b97a211622e7a5133f10b7f565edb7ac8fb70d8280e2e7d"
     },
     "unit-04f": {

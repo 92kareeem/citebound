@@ -66,6 +66,7 @@ from .passages import Passage, _with_ids
 from .polarity import PolarityGuard, statement
 from .refusal import RefusalReason, is_refusal, refusal_text
 from .units import UnitGuard, figures
+from .words import words
 
 # Refuse only if MOST of the answer is ungrounded. A single weak sentence in an
 # otherwise-cited answer is stripped and the rest still ships.
@@ -81,7 +82,6 @@ MIN_LEXICAL_OVERLAP = 0.25
 MIN_WORDS_PER_SENTENCE = 2
 
 _NUMBER_RE = re.compile(r"\d[\d,]*\.?\d*")
-_WORD_RE = re.compile(r"[A-Za-z]{2,}")
 # Markdown list markers. Stripped before numbers are extracted, so "1. The
 # window is 30 days" is not read as a factual claim about the number one.
 _LIST_MARKER_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
@@ -280,7 +280,7 @@ def _numbers_in(text: str) -> set[str]:
 
 
 def _content_terms(text: str) -> set[str]:
-    return {w.lower() for w in _WORD_RE.findall(text) if w.lower() not in _STOPWORDS}
+    return {w.lower() for w in words(text) if w.lower() not in _STOPWORDS}
 
 
 def _overlap(claim_terms: set[str], passage: Passage) -> float:
@@ -371,7 +371,7 @@ def _sentences(text: str) -> list[str]:
             continue
         if carry:
             piece = f"{carry} {piece}"
-        if len(_WORD_RE.findall(piece)) < MIN_WORDS_PER_SENTENCE:
+        if len(words(piece)) < MIN_WORDS_PER_SENTENCE:
             carry = piece
             continue
         carry = ""
@@ -558,7 +558,7 @@ def verify(
             if _is_evidence_commentary(sentence):
                 accept_as_commentary(sentence.rstrip(".").strip(), tag_ids, cited)
                 continue
-            if _is_lead_in(sentence) or len(_WORD_RE.findall(sentence)) < MIN_WORDS_PER_SENTENCE:
+            if _is_lead_in(sentence) or len(words(sentence)) < MIN_WORDS_PER_SENTENCE:
                 continue  # not a claim; counts neither for nor against
             total += 1
             plain = _LIST_MARKER_RE.sub("", sentence)

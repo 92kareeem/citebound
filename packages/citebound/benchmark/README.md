@@ -71,14 +71,15 @@ rejecting everything scores 0/52.
 Measured on this set, not on a friendly one. The current report is in
 [`report.md`](report.md).
 
-| Metric | 0.1.2 | 0.2.0 |
-|---|---|---|
-| Pair accuracy | 19% (10 of 52) | **60% (31 of 52)** |
-| False accepts | 38 of 51 | **17 of 51** |
-| False refusals | 5 of 53 | 5 of 53 |
+| Metric | 0.1.2 | 0.2.0 | 0.3.0 |
+|---|---|---|---|
+| Pair accuracy | 19% (10 of 52) | 60% (31 of 52) | **63% (33 of 52)** |
+| False accepts | 38 of 51 | 17 of 51 | **17 of 51** |
+| False refusals | 5 of 53 | 5 of 53 | **3 of 53** |
 
-Two dependency-free guards, both shipped in 0.2.0, account for the difference.
-No case inputs or labels changed between those columns.
+Two dependency-free guards, both shipped in 0.2.0, account for the first
+difference. In 0.3.0 words are matched in any script, which keeps the faithful
+Hindi and Chinese answers. No case inputs or labels changed between columns.
 
 The polarity guard checks English negation, explicit modality changes,
 comparison direction, temporal order and quantifier strengthening, only when
