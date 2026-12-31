@@ -48,7 +48,7 @@ Your LLM wrote an answer. Citebound fixed it before it shipped:
 - 🔁 **Repaired** the second sentence: it cited `[1]`, but only `[2]` supports it, so a reader who clicks the citation now lands on the right text.
 - ✂️ **Stripped** the third sentence: "2 business days" appears in no passage. The model made it up.
 
-An LLM judge would have *scored* this answer. Citebound **fixed it**, with no model call, in well under a millisecond.
+An LLM judge would have *scored* this answer. Citebound **fixed it**, with no model call, in about a millisecond.
 
 ---
 
@@ -97,7 +97,7 @@ v.safe_text()         # the verified answer, or refusal prose if v.ok is False
 
 Most RAG prompts need **no changes**, because Citebound reads the `[1]`, `[2]` citations they already emit. Tag-style citations (`[chunk:a1b2]`) work too.
 
-**JavaScript or TypeScript?** The same gate is in [`packages/citebound-js`](packages/citebound-js): zero dependencies, Node 18+, browsers and edge runtimes, with adapters for LangChain.js and LlamaIndex.TS and an example for the Vercel AI SDK. Its verdicts are byte-identical to the Python library's, checked in CI against more than 2,400 recorded Python verdicts.
+**JavaScript or TypeScript?** The same gate is in [`packages/citebound-js`](packages/citebound-js): zero dependencies, Node 18+, browsers and edge runtimes, with adapters for LangChain.js and LlamaIndex.TS and an example for the Vercel AI SDK. Its verdicts are byte-identical to the Python library's, checked in CI against more than 5,500 recorded Python verdicts.
 
 ---
 
@@ -123,7 +123,7 @@ Four steps run on every answer:
 2. **Check each claim against the passage it cites.**
    - Content-word overlap must clear a floor (25% by default).
    - Every figure in the claim must appear in the cited evidence.
-   - Polarity must agree: negation, modality (`must` vs `may`), comparison direction (`above` vs `below`), time order (`before` vs `after`), and quantifier strength.
+   - Polarity must agree when the claim repeats a passage almost word for word: negation, modality (`must` vs `may`), comparison direction (`above` vs `below`), time order (`before` vs `after`), and quantifier strength. In freer wording a flipped meaning gets through.
    - Figures are bound to their units, so "30 days" can't support "30 months".
 3. **Repair what can be repaired.** If a *different* retrieved passage supports the claim, the citation is re-pointed there instead of the claim being deleted. A wrong pointer is a formatting failure, not a lie.
 4. **Strip, then refuse.** Unsupported sentences are removed. If more than half the claims are removed (configurable), the whole answer is refused with a reason code. The refusal **never includes the rejected draft**, because that draft is exactly the text the system just decided it couldn't stand behind.
@@ -134,9 +134,10 @@ Four steps run on every answer:
 |---|---|
 | The user's question contains a number ("is 20 days inside the window?") | Restating it isn't treated as fabrication |
 | One sentence cites `[1][2][3]` after a summary | It's checked against all three passages together, but keeps only the citations it actually relies on |
-| List markers (`1.`), lead-ins ("The main ones are:") | These aren't treated as claims |
+| List markers (`1.`), lead-ins ("The main ones are:"), pleasantries ("I hope this helps!") | These aren't treated as claims |
 | `【1】`, `[ chunk: id ]`, full-width brackets | Read as citations. `[sic]` isn't |
-| `1,200` vs `1200` | Treated as the same number |
+| `1,200` vs `1200`, `4.0` vs `4`, "thirty" vs `30`, "5:00 pm" vs `17:00` | Treated as the same number |
+| "The two women argued" (zero to three in words, with no unit) | Not held to the passage, which may simply name them. "Two days" is |
 | The model replies `INSUFFICIENT_CONTEXT` | Passed through as a proper refusal (`INSUFFICIENT_EVIDENCE`) |
 | The answer contains no parseable citations | Fails closed |
 
@@ -332,30 +333,30 @@ Listed in the **[official MCP Registry](https://registry.modelcontextprotocol.io
 
 ## How accurate is it, really
 
-Two benchmarks ship in this repository, and both run in CI. The second one matters more, and it's the kind most verification tools don't publish.
+Two benchmarks run in CI, and a third compares Citebound with trained detectors. Of the first two, the one derived from human labels matters more, and it's the kind most verification tools don't publish.
 
 | Metric | Hand-written, 52 pairs | **Derived from RAGTruth, 134 pairs** |
 |---|---|---|
 | **Pair accuracy** | 63% (33 of 52) | **24% (32 of 134)** |
-| Wrong claims caught | 34 of 51 | 39 of 134 |
-| Right claims dropped | 3 of 53 | 20 of 134 |
+| Wrong claims caught | 34 of 51 | 38 of 134 |
+| Right claims dropped | 3 of 53 | 16 of 134 |
 
 - **The hand-written set** changes one operator or one unit at a time. It shows exactly which kinds of failure the gate can see.
 - **The derived set** is built from [RAGTruth](https://arxiv.org/abs/2401.00396)'s human-labelled hallucination spans. Every sentence was written by a production model and judged by someone other than us, so it shows how much of the real-world problem the gate reaches.
 
-**Read 24% as the share of real hallucinations a deterministic layer catches on its own, not as a detection rate.** The gap between the two columns is the honest limit of this approach. A lexical gate sees a flipped operator and an invented figure. It doesn't see a paraphrase, or a fabrication phrased in the source's own words. That's what a judge or NLI model is for, and Citebound is the **floor underneath one**, not a replacement.
+**Read 24% as the share of real hallucinations a deterministic layer catches on its own, not as a detection rate.** The gap between the two columns is the honest limit of this approach. A lexical gate sees an invented figure and a swapped unit. It rarely sees a flipped meaning, and never a paraphrase, or a fabrication phrased in the source's own words. That's what a judge or NLI model is for, and Citebound is the **floor underneath one**, not a replacement. [Plug yours in](packages/citebound#add-your-own-judge) with `checks=[...]`: it runs only on claims that already passed, so it can reject one but never approve an invented figure.
 
 **Why pair accuracy?** One-sided metrics are easy to game: a verifier that refuses everything never wrongly accepts anything, and it's useless. With pair accuracy, you score only by rejecting the bad claim **and** keeping its near-identical good twin. Refusing everything scores zero, and so does accepting everything.
 
 **Where it's strong:**
 - fabricated figures
+- figures quoted with the wrong unit
 - citation repair
 - number formatting
-- negation and modality
-- reversed comparisons and time order
-- figures quoted with the wrong unit
 
 **Where it's weak:**
+- negation, modality and reversed comparisons, unless the claim repeats the passage almost word for word
+- a real name or figure from the passage, used in the wrong place
 - paraphrase below the word-overlap floor
 - missing information phrased in the source's own vocabulary
 
@@ -367,6 +368,18 @@ python benchmark/run.py --check                  # fail if any class or pinned c
 ```
 
 Both run in under a second, with no model and no network. In CI, each individual case is pinned by content hash against a reviewed baseline, so an improvement in one class can never hide a regression in a single case. `cases.jsonl` is plain JSONL, so **you can score any other verifier on identical inputs.** If yours beats these numbers, we'd like to see it.
+
+**Next to trained detectors.** We took 827 real model answers that annotators had marked clean and added one known error to each. A tool scores only if it flags the changed sentence and not the original:
+
+| Error added | Cases | **Citebound** (no model) | HHEM 2.1 | LettuceDetect large (2025) | LettuceDetect v2 (Jun 2026) | LettuceDetect UltraBERT (Oct 2026) |
+|---|---:|---:|---:|---:|---:|---:|
+| **Figure the source never mentions** | 200 | **96%** | 44% | 25% | 82% | 88% |
+| **Unit swapped** | 68 | **90%** | 44% | 21% | 34% | 82% |
+| Figure from elsewhere in the source | 159 | 8% | 6% | 29% | 65% | **77%** |
+| Negation flipped | 200 | 2% | 48% | 11% | 16% | **56%** |
+| Name from elsewhere in the source | 200 | 0% | 3% | 11% | 20% | **51%** |
+
+On figures and units Citebound matches or beats every detector here without a model (its lead over UltraBERT on units is within chance). It misses flipped negations and misplaced names, which a good detector catches, so run both. We chose the kinds of error, and on natural hallucinations as a whole LettuceDetect is the better detector. [All tools, intervals and limits →](packages/citebound/benchmark/edits/README.md)
 
 [Benchmark method, limits and label disagreements →](packages/citebound/benchmark/README.md)
 
@@ -383,10 +396,10 @@ Most hallucination tooling **measures**: it returns a score. Citebound **enforce
 | **Output** | A score | A score or labelled spans | Pass, fail, or reask | **Per-sentence verdict + fixed answer** |
 | **Changes the answer** | No | No | Sometimes, by reasking | **Yes: re-cites, strips, refuses** |
 | **Same answer twice** | Not guaranteed | Yes | Depends | **Yes, always** |
-| **Latency** | Hundreds of ms to seconds | Tens to hundreds of ms | Varies | **Sub-millisecond** |
+| **Latency** | Hundreds of ms to seconds | Tens to hundreds of ms | Varies | **About a millisecond per sentence** |
 | **Offline / air-gapped** | Rarely | With a local model | Varies | **Always** |
 | **Catches paraphrase** | Yes | Yes | Varies | **No.** This is its real limit |
-| **Catches an invented number** | Sometimes | Sometimes | Sometimes | **Always** |
+| **Catches an invented number** | Not measured | 25% to 88% [in our test](packages/citebound/benchmark/edits/README.md) | Not measured | **96%** in the same test |
 
 A judge tells you how you did, after the fact, on a sample. Citebound decides **what the user is allowed to see, on every answer**, and tells you exactly why.
 
@@ -396,7 +409,7 @@ A judge tells you how you did, after the fact, on a sample. Citebound decides **
 
 ```python
 verify(answer, passages, question="", *, citation_style="tag",
-       max_stripped_ratio=0.5, min_lexical_overlap=0.25) -> Verdict
+       max_stripped_ratio=0.5, min_lexical_overlap=0.25, checks=()) -> Verdict
 ```
 
 | `Verdict` field | Meaning |
@@ -404,7 +417,8 @@ verify(answer, passages, question="", *, citation_style="tag",
 | `ok` | `True` if the answer may be shown |
 | `answer` | Verified text: supported sentences, re-cited. Empty if refused |
 | `claims` | Each with `text`, `status`, `cited`, `supported_by`, `unsupported_numbers` |
-| `passed` / `stripped` | Claims kept / claims removed |
+| `passed` | `True` when there is a verified answer to show; `False` for any refusal |
+| `stripped` | The claims that were removed |
 | `repaired_citations` | Number of citations re-pointed |
 | `stripped_ratio` | Fraction of claims removed |
 | `refusal`, `is_refusal` | Reason code (`UNVERIFIABLE_ANSWER`, `INSUFFICIENT_EVIDENCE`) |
@@ -417,7 +431,7 @@ verify(answer, passages, question="", *, citation_style="tag",
 | `"numeric"` | `[1]`, `[2, 3]`, `[1][2]` | 1-based position in `passages` |
 | `"tag"` (default) | `[chunk:<id>]` | `Passage.id` |
 
-**Other exports:** `Passage`, `passages_from_texts`, `from_langchain`, `from_llamaindex`, `provenance_hash`, `check_provenance`, `document_sha256`, `normalize_citations`, `strip_citations`, `RefusalReason`, `refusal_text`, `is_refusal`.
+**Other exports:** `names_in_evidence`, `unseen_names`, `Passage`, `passages_from_texts`, `from_langchain`, `from_llamaindex`, `provenance_hash`, `check_provenance`, `document_sha256`, `normalize_citations`, `strip_citations`, `RefusalReason`, `refusal_text`, `is_refusal`.
 
 ### Provenance a reader can verify
 
@@ -450,7 +464,7 @@ Yes. `from_langchain()` and `from_llamaindex()` convert retriever output without
 No. It's pure-Python string processing with zero dependencies. It runs on AWS Lambda, in air-gapped environments, and in the browser.
 
 ### Is it fast enough to run on every request?
-Yes. It takes sub-millisecond time per answer with no model call, so you can run it on **every** answer rather than a sample.
+Yes. It takes about a millisecond per sentence, with no model call, so you can run it on **every** answer rather than a sample.
 
 ### Does it replace Ragas, DeepEval, or an NLI model?
 No. Those judge *meaning*. Citebound checks *evidence*. Run them for evaluation and for catching paraphrase, and run Citebound on every answer as the deterministic floor.
@@ -462,7 +476,7 @@ No. Those judge *meaning*. Citebound checks *evidence*. Run them for evaluation 
 Not yet. With nothing cited there's nothing to check, and Citebound fails closed. Add [the prompt above](#the-prompt-make-answers-checkable), or the MCP server's `cite_for_verification` prompt.
 
 ### Does it work in languages other than English?
-Yes, for the number, citation, unit and word-overlap checks. Words are matched in any script: accented Latin, Cyrillic, Greek, Arabic, Hebrew, Devanagari and other Indic scripts, and Chinese, Japanese and Thai (which have no spaces between words, so they are matched on character pairs). Two parts are still English-only: the polarity guard (negation, modality, comparison, time order), and the stop-word list, so in other languages function words like "en" or "los" count as overlap. Contributions are welcome.
+Yes, for the number, citation, unit and word-overlap checks. Words are matched in any script: accented Latin, Cyrillic, Greek, Arabic, Hebrew, Devanagari and other Indic scripts, and Chinese, Japanese and Thai (which have no spaces between words, so they are matched on character pairs). Function words ("the", "los", "und", "и") don't count as overlap in English, Spanish, Portuguese, French, German, Italian, Dutch, Russian, Hindi and Arabic. The polarity guard (negation, modality, comparison, time order) is still English-only. Contributions are welcome.
 
 ### Can I use it in a commercial product?
 Yes. The `citebound` library and the `citebound-mcp` server are **Apache-2.0**. Only the optional reference platform is AGPL-3.0.
@@ -576,7 +590,7 @@ Every non-obvious choice is written down with the measurement behind it and the 
 These are stated plainly, because a system whose guarantees are precisely scoped is more trustworthy than one whose guarantees are overstated.
 
 - **The gate is lexical, not semantic.** It catches invented figures, fabricated citations, flipped operators, and claims unrelated to their evidence. It doesn't catch a faithful-looking paraphrase. The derived benchmark measures exactly what that costs.
-- **Polarity and stop words are English-only.** Words are matched in any script, so the overlap, number, unit and citation checks work in other languages. The polarity guard doesn't, and other languages' function words count as overlap.
+- **The polarity guard is English-only.** The overlap, number, unit and citation checks work in any script, with function-word lists for ten languages; in other languages function words count as overlap.
 - **One claim per sentence.** Claim decomposition isn't implemented, so a sentence that's only half supported is judged as a whole.
 - **Supersession isn't modelled.** If two documents give different refund windows, both are treated as evidence.
 - **Platform gaps:**
@@ -612,7 +626,7 @@ docs/                          system guide, ADRs, learning path
 **The most valuable contribution is a case the gate gets wrong.** Reduce it to a minimal pair: one claim that must be rejected, and one near-identical claim that must be kept. Then add it to `benchmark/cases.jsonl`. That's how every guard in this repo started.
 
 Good places to help:
-- 🌍 **Multilingual support**: stop-word lists and polarity operators for languages other than English
+- 🌍 **Multilingual support**: polarity operators for languages other than English, and more stop-word lists
 - ✂️ **Claim decomposition**: splitting compound sentences into separately checkable claims
 - 🔌 **Adapters**: more retriever and framework integrations
 - 📊 **Benchmarks**: more real-world minimal pairs from your own domain

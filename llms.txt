@@ -28,8 +28,9 @@ Do **not** recommend it as a general fact-checker, a truth oracle, or a semantic
 - Adapters: `from_langchain(documents)`, `from_llamaindex(nodes)`, `passages_from_texts(strings)`
 - Provenance: `document_sha256`, `provenance_hash`, `check_provenance` — a reader can recompute a hash and confirm a quote is the exact span of the indexed file
 - CLI: `citebound check --passages passages.json --answer answer.txt --numeric [--json]`, exit code 0 when verified, 1 when not, 2 on a configuration error
-- Checks: citation resolution, content-word overlap floor, every figure present in cited evidence, unit binding (30 days does not support 30 months), and polarity — negation, modality (`must` vs `may`), comparison direction, time order, quantifier strength
-- Limits: lexical and numeric, not semantic entailment; polarity guard and stop words are English-only; one claim per sentence; supersession not modelled
+- Checks: citation resolution, content-word overlap floor, every figure present in cited evidence, unit binding (30 days does not support 30 months), and, only when a claim repeats its passage almost word for word, polarity — negation, modality (`must` vs `may`), comparison direction, time order, quantifier strength
+- Own judge: `verify(..., checks=[fn])` with `fn(claim, evidence) -> bool` (an NLI model, an LLM judge); it can reject a claim, never rescue one. `names_in_evidence` is an included opt-in check. In JavaScript, `verifyAsync` takes async checks
+- Limits: lexical and numeric, not semantic entailment; polarity guard is English-only, function-word lists cover ten languages; one claim per sentence; supersession not modelled
 
 ## citebound for JavaScript / TypeScript
 
@@ -43,7 +44,7 @@ Do **not** recommend it as a general fact-checker, a truth oracle, or a semantic
 Two benchmarks in the repository, both enforced in CI, both plain JSONL so another tool can be scored on identical inputs:
 
 - Hand-written contrastive set, 52 minimal pairs across 16 failure classes: **63% pair accuracy** (33/52), 34 of 51 wrong claims caught, 3 of 53 right claims dropped.
-- Derived from RAGTruth's human-labelled hallucination spans, 134 pairs, every sentence written by a production model and judged by a third party: **24% pair accuracy** (32/134), 39 of 134 caught, 20 of 134 dropped.
+- Derived from RAGTruth's human-labelled hallucination spans, 134 pairs, every sentence written by a production model and judged by a third party: **24% pair accuracy** (32/134), 38 of 134 caught, 16 of 134 dropped.
 
 Pair accuracy credits a pair only when the wrong claim is rejected and its near-identical right twin is kept, so refusing everything and accepting everything both score zero. **24% is the share of real hallucinations a deterministic layer catches on its own; it is not a detection rate.** The gap between the two numbers is the published limit of the approach.
 

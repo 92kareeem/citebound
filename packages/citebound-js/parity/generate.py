@@ -33,7 +33,15 @@ PACKAGE = HERE.parent.parent / "citebound"
 sys.path.insert(0, str(PACKAGE / "src"))
 
 import citebound  # noqa: E402
-from citebound import citations, grounding, refusal  # noqa: E402
+from citebound import (  # noqa: E402
+    citations,
+    grounding,
+    names,
+    numbers,
+    refusal,
+    stopwords,
+    units,
+)
 from citebound.passages import Passage, passages_from_texts  # noqa: E402
 
 GOLDEN = HERE / "golden.jsonl"
@@ -79,6 +87,8 @@ class Recorder:
                 isinstance(answer, str)
                 and isinstance(question, str)
                 and all(isinstance(p, Passage) for p in plist)
+                # Only the built-in check exists on both sides.
+                and all(c is names.names_in_evidence for c in options.get("checks", ()))
             ):
                 self.calls.append(
                     {"answer": answer, "passages": plist, "question": question, "options": options}
@@ -118,6 +128,9 @@ def _jsonable(options: dict[str, Any]) -> dict[str, Any]:
             out[k] = {"float": "nan"}
         elif isinstance(v, float) and v in (float("inf"), float("-inf")):
             out[k] = {"float": "inf" if v > 0 else "-inf"}
+        elif k == "checks":
+            if v:
+                out[k] = ["names_in_evidence"]
         elif isinstance(v, (str, int, float, bool)) or v is None:
             out[k] = v
     return out
@@ -126,6 +139,8 @@ def _jsonable(options: dict[str, Any]) -> dict[str, Any]:
 def _python_value(v: Any) -> Any:
     if isinstance(v, dict) and set(v) == {"float"}:
         return float(v["float"])
+    if v == ["names_in_evidence"]:
+        return [names.names_in_evidence]
     return v
 
 
@@ -484,6 +499,14 @@ MULTI_FACTS = [
     "הַלָּקוֹחוֹת יְכוֹלִים לְבַקֵּשׁ הֶחְזֵר תּוֹךְ {n} יָמִים.",
     "𠀀𠀁 archive holds {n} records 𪚥𪚥.",
     "Пользователи получают {n} ГБ хранилища бесплатно.",
+    "I clienti possono richiedere un rimborso entro {n} giorni dall'acquisto.",
+    "Os clientes podem pedir o reembolso em até {n} dias após a compra.",
+    "Klanten kunnen binnen {n} dagen een terugbetaling aanvragen bij de winkel.",
+    "Het kantoor van de stad is op maandag {n} uur gesloten.",
+    "Los Angeles and La Paloma Cafe serve {n} tacos de pescado a day.",
+    "El Encanto in Santa Barbara has {n} rooms and a view of the sea.",
+    "Gli uffici della società sono chiusi {n} giorni.",
+    "Das Büro ist von Berlin {n} Stunden entfernt.",
 ]
 
 
@@ -501,6 +524,220 @@ def _multi_variant(rng: random.Random, text: str) -> str:
     if choice == 4:  # a mark with nothing to sit on
         return text.replace(" ", " \u0301", 1)
     return text
+
+
+NAME_WORDS = [
+    *("Brazil", "Brazilian", "Acme", "Rao", "NASA", "McKinsey", "O'Brien", "Smith-Jones", "II"),
+    *("Zoë", "Zoe\u0308", "Émile", "İstanbul", "Ωμέγα", "ΟΔΟΣ", "Οδος", "Москва", "ﬁnance"),
+    *(
+        "Ｔｏｋｙｏ",
+        "ǅungla",
+        "December",
+        "Mondays",
+        "United",
+        "Step",
+        "The",
+        "Al",
+        "Straße",
+        "𝐁𝐨𝐥𝐝",
+    ),
+    *("team", "office", "signed", "opened", "in", "with", "客户", "of", "report", "ग्राहक", "30"),
+]
+NAME_FILLERS = ["the", "team", "signed", "opened", "in", "with", "report", "for"]
+NAME_JOINERS = [
+    " ",
+    " ",
+    " ",
+    " ",
+    ", ",
+    ": ",
+    ' "',
+    " (",
+    ". ",
+    "-",
+    "’",
+    " “",
+    "\u3000",
+    "\x1c",
+    ":\x1c",
+    ":\ufeff",
+]
+
+
+def generated_names(rng: random.Random) -> list[dict[str, Any]]:
+    out = []
+    for i in range(600):
+        parts = [
+            rng.choice(NAME_WORDS if rng.random() < 0.35 else NAME_FILLERS)
+            for _ in range(rng.randint(0, 12))
+        ]
+        claim = "".join(w + rng.choice(NAME_JOINERS) for w in parts)
+        evidence = " ".join(rng.choice(NAME_WORDS) for _ in range(rng.randint(0, 6)))
+        if rng.random() < 0.3:
+            evidence = rng.choice([evidence.upper(), evidence.lower()])
+        rec = {"claim": claim, "evidence": evidence}
+        unseen = names.unseen_names(claim, evidence)
+        out.append({"kind": "names", "source": f"names:{i}", "input": rec, "output": unseen})
+    # The hook itself: a rejected citation re-pointed, widened or stripped.
+    people = ["Rao", "Mehta", "Émile", "Okafor"]
+    for i in range(200):
+        texts = [
+            f"{rng.choice(['Dr ', 'The analyst '])}{rng.choice(people)} signed off on the "
+            f"{rng.choice(['budget', 'protocol', 'revised protocol'])} in {rng.randint(2, 3)} days."
+            for _ in range(rng.randint(1, 4))
+        ]
+        said = rng.choice(texts).rstrip(".").replace("Mehta", rng.choice(people))
+        cites = "".join(f"[{rng.randint(1, len(texts))}]" for _ in range(rng.randint(1, 3)))
+        out.append(
+            verify_record(
+                f"names:verify{i}",
+                f"{said} {cites}.",
+                passages_from_texts(texts),
+                "",
+                citation_style="numeric",
+                checks=["names_in_evidence"],
+            )
+        )
+    return out
+
+
+FIGURE_VOCABULARY = """
+zero one two three five nine ten eleven nineteen twenty thirty sixty ninety Two SIXTY Forty-Five
+hundred thousand million billion hundreds and a half days weeks stars % $ often tenth
+am pm AM p.m. a.m. P.M p.mx \u017fix \u0130 \u00e9 \U0001f600 \u0665 \u0664.0
+4.0 4 4.00 4.50 4.5 2.0.1 1.2.0.0 3.10 1,200 1,200.0 60 12
+5:00 17:00 17:0 9:75 24:10 0:30 12:30 17:00:30 11:0-21:30 5:0 05:00
+"""
+FIGURE_WORDS = FIGURE_VOCABULARY.split()
+# Shapes too rare for the generator to reach by chance.
+FIGURE_CASES = [
+    "two thousand million",
+    "two thousand five million",
+    "one million two hundred thousand and six",
+    "one million and a half",
+    "ninety and a half",
+    "two and a halfpenny",
+    "four-and-a-half-star",
+    "0 am, 0:30 pm, 13 pm",
+    "ZERO AND TWO HUNDRED",
+]
+FIGURE_JOINERS = [" ", " ", " ", " ", "-", "  ", "\t", ", ", " and ", "\n", "\u00a0", "", ".", "_"]
+
+
+def generated_figures(rng: random.Random) -> list[dict[str, Any]]:
+    """How figures are read, and what the gate makes of rewritten ones."""
+    out = []
+    generated = [
+        "".join(
+            rng.choice(FIGURE_WORDS) + rng.choice(FIGURE_JOINERS) for _ in range(rng.randint(1, 8))
+        )
+        for _ in range(900)
+    ]
+    for i, text in enumerate(FIGURE_CASES + generated):
+        # Python counts code points and JavaScript UTF-16 units, so compare the
+        # text each figure covers and not its offsets.
+        found = [[f.value, text[f.start : f.end], f.spelled] for f in numbers.scan(text)]
+        output = {"figures": found, "stated": sorted(numbers.stated(text))}
+        out.append(
+            {"kind": "figures", "source": f"figures:{i}", "input": {"text": text}, "output": output}
+        )
+    same = [
+        ("30 days", "thirty days", "30.0 days"),
+        ("60 days", "sixty days", "60 weeks"),
+        ("2 days", "two days", "two people"),
+        ("5:00 pm", "17:00", "17:0"),
+        ("5 a.m.", "5:00 AM", "05:00"),
+        ("4.0 stars", "4 stars", "four stars"),
+        ("4.5 stars", "four and a half stars", "4.50 stars"),
+        ("2,500 seats", "two thousand five hundred seats", "2500 seats"),
+    ]
+    for i in range(300):
+        rows = [rng.choice(same) for _ in range(rng.randint(1, 3))]
+        texts = [
+            f"The hall on level {chr(65 + j)} lists {rng.choice(r)}." for j, r in enumerate(rows)
+        ]
+        said = " and ".join(
+            rng.choice(rng.choice([rows[0], *rows, rng.choice(same)])) for _ in "ab"
+        )
+        cites = "".join(f"[{rng.randint(1, len(texts))}]" for _ in range(rng.randint(1, 3)))
+        out.append(
+            verify_record(
+                f"figures:verify{i}",
+                f"The hall lists {said} {cites}.",
+                passages_from_texts(texts),
+                rng.choice(["", "", "", "Is it sixty days?", "Open at 5 pm?"]),
+                citation_style="numeric",
+            )
+        )
+    return out
+
+
+# Every branch of the pleasantry wording, and near misses that must be checked.
+PLEASANTRIES = [
+    "Sure, I can help you with that!",
+    "Certainly! I will help",
+    "Of course, I'll help you.",
+    "ABSOLUTELY I’D BE GLAD TO HELP WİTH THIS",
+    "I hope this helps!",
+    "Hope that answers your question",
+    "Let me know if you have any questions.",
+    "Please let me know if you need any further clarification!!",
+    "Let me know if you have any more questions or need further clarification.",
+    "Let me know if you need more help or if there's anything else I can help with.",
+    "If you have any additional questions or concerns, please let me know.",
+    "If you have any other questions feel free to ask",
+    "Feel free to ask",
+    "Please feel free to ask if you have any further questions.",
+    "I hope this helps you",
+    "I hope this helps?",
+    "Sure, I can help you with that refund.",
+    "Sure I'd help",
+    "Let me know if you need help.",
+    "Refunds take 30 days, I hope this helps!",
+    "- I hope this helps!",
+]
+
+
+def unit_pairs() -> list[dict[str, Any]]:
+    """Every spelling of every unit, against its own unit and the next one."""
+    groups = list(units._UNIT_GROUPS.items())
+    out = []
+    for g, (name, spellings) in enumerate(groups):
+        for i, said in enumerate(spellings):
+            hyphen = "-" if i % 2 else " "
+            for other in (spellings[0], groups[(g + 1) % len(groups)][1][-1]):
+                passage = f"The item measures 40{hyphen}{other} overall."
+                out.append(
+                    verify_record(
+                        f"units:{name}.{i}",
+                        f"The item measures 40 {said} overall [1].",
+                        passages_from_texts([passage]),
+                        "",
+                    )
+                )
+    return out
+
+
+def pleasantries() -> list[dict[str, Any]]:
+    fact = "Refunds take 30 days"
+    out = []
+    for i, text in enumerate(PLEASANTRIES):
+        for j, spaced in enumerate(
+            [text, *(text.replace(" ", ws).rstrip() + ws for ws in DISPUTED), text.lower()]
+        ):
+            for k, answer in enumerate([f"{spaced} [1]", f"{fact} [1]. {spaced}\n{fact} [1]."]):
+                source = f"pleasantry:{i}.{j}.{k}"
+                out.append(verify_record(source, answer, passages_from_texts([f"{fact}."]), ""))
+    return out
+
+
+def stopword_lists() -> list[dict[str, Any]]:
+    """Pin the function-word lists, so a typo in either port fails parity."""
+    lists = {
+        "english": sorted(stopwords.ENGLISH),
+        "other_languages": sorted(stopwords.OTHER_LANGUAGES),
+    }
+    return [{"kind": "stopwords", "source": "constants:stopwords", "input": {}, "output": lists}]
 
 
 def generated_multilingual(rng: random.Random) -> list[dict[str, Any]]:
@@ -541,6 +778,11 @@ def build() -> str:
     records += generated
     records += generated_text(random.Random(SEED + 1), generated)
     records += generated_multilingual(random.Random(SEED + 2))
+    records += stopword_lists()
+    records += generated_names(random.Random(SEED + 3))
+    records += generated_figures(random.Random(SEED + 4))
+    records += pleasantries()
+    records += unit_pairs()
     seen: set[str] = set()
     lines = []
     for r in records:

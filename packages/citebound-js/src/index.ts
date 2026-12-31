@@ -22,6 +22,8 @@ export {
   tagsToNumeric,
 } from "./citations.js";
 export {
+  type AsyncCheck,
+  type Check,
   type Claim,
   ClaimStatus,
   MAX_STRIPPED_RATIO,
@@ -29,8 +31,11 @@ export {
   Verdict,
   type VerdictDict,
   verify,
+  verifyAsync,
+  type VerifyAsyncOptions,
   type VerifyOptions,
 } from "./grounding.js";
+export { namesInEvidence, unseenNames } from "./names.js";
 export {
   fromLangchain,
   fromLlamaindex,

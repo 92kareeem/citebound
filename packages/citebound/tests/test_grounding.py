@@ -7,6 +7,8 @@ here runs offline: no model, no network.
 
 from __future__ import annotations
 
+import pytest
+
 from citebound import MAX_STRIPPED_RATIO, ClaimStatus, Passage, RefusalReason, verify
 
 
@@ -308,6 +310,43 @@ def test_a_list_lead_in_is_not_counted_as_a_claim() -> None:
 def test_an_answer_that_is_only_a_lead_in_fails_closed() -> None:
     v = verify("The main ones are: [chunk:refunds]", [REFUNDS])
     assert not v.ok and v.stripped_ratio == 1.0
+
+
+@pytest.mark.parametrize(
+    "pleasantry",
+    [
+        "Sure, I can help you with that!",
+        "Sure, I’d be happy to help!",
+        "I hope this helps!",
+        "I hope this answers your question!",
+        "Let me know if you have any further questions.",
+        "Let me know if you have any other questions or if there's anything else I can help with.",
+        "Let me know if you need further assistance.",
+        "If you have any further questions, feel free to ask.",
+        "Please feel free to ask if you have any questions.",
+    ],
+)
+def test_a_pleasantry_is_not_counted_as_a_claim(pleasantry: str) -> None:
+    claim = "Customers may request a refund within 30 days of purchase"
+    v = verify(f"{pleasantry} {claim} [chunk:refunds].", [REFUNDS])
+    assert v.stripped_ratio == 0.0 and [c.text for c in v.claims] == [claim]
+    # On its own it leaves nothing to stand behind.
+    assert not verify(f"{pleasantry} [chunk:refunds]", [REFUNDS]).ok
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "I hope this helps you renew the gold warranty.",
+        "Sure, I can help you with that warranty upgrade.",
+        "I hope these suggestions help you find the updates you are looking for.",
+        "Let me know if you need further warranty extensions.",
+        "The warranty is free, I hope this helps!",
+    ],
+)
+def test_a_claim_worded_like_a_pleasantry_is_still_checked(claim: str) -> None:
+    v = verify(f"{claim} [chunk:refunds]", [REFUNDS])
+    assert len(v.stripped) == 1
 
 
 # ------------------------------------------ citation shapes models emit

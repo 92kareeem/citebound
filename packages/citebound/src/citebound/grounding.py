@@ -50,7 +50,7 @@ through on the back of surrounding meta-language.
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
 from enum import Enum
 from typing import Any
@@ -62,9 +62,11 @@ from .citations import (
     numeric_to_tags,
     tags_to_numeric,
 )
+from .numbers import Need, missing, needed, stated
 from .passages import Passage, _with_ids
 from .polarity import PolarityGuard, statement
 from .refusal import RefusalReason, is_refusal, refusal_text
+from .stopwords import ENGLISH, OTHER_LANGUAGES, STOPWORDS
 from .units import UnitGuard, figures
 from .words import words
 
@@ -81,7 +83,6 @@ MIN_LEXICAL_OVERLAP = 0.25
 # through. Require at least this many real words to count as a claim.
 MIN_WORDS_PER_SENTENCE = 2
 
-_NUMBER_RE = re.compile(r"\d[\d,]*\.?\d*")
 # Markdown list markers. Stripped before numbers are extracted, so "1. The
 # window is 30 days" is not read as a factual claim about the number one.
 _LIST_MARKER_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
@@ -128,63 +129,32 @@ _BARE_CITATION_RE = re.compile(
     r"^\(?(?:see\s+)?passages?\s+\d+(?:\s*(?:,\s*and|,|and|-|to)\s*\d+)*\)?\.?$", re.IGNORECASE
 )
 _HAS_DIGIT_RE = re.compile(r"\d")
-
-_STOPWORDS = frozenset(
-    {
-        "a",
-        "an",
-        "and",
-        "are",
-        "as",
-        "at",
-        "be",
-        "been",
-        "but",
-        "by",
-        "can",
-        "do",
-        "does",
-        "for",
-        "from",
-        "had",
-        "has",
-        "have",
-        "if",
-        "in",
-        "into",
-        "is",
-        "it",
-        "its",
-        "may",
-        "must",
-        "not",
-        "of",
-        "on",
-        "or",
-        "should",
-        "that",
-        "the",
-        "their",
-        "there",
-        "these",
-        "this",
-        "to",
-        "was",
-        "were",
-        "will",
-        "with",
-        "you",
-        "your",
-        "we",
-        "our",
-        "they",
-        "them",
-        "he",
-        "she",
-        "his",
-        "her",
-    }
+# Chat pleasantries: "Sure, I can help you with that!", "I hope this helps!".
+# The whole sentence must match and every word is fixed, so there is no slot
+# for a topic. "I hope these suggestions help you find the updates you are
+# looking for" is left out on purpose: RAGTruth's annotators marked it.
+_QUESTIONS = r"any\s+(?:(?:other|further|more|additional)\s+)?questions"
+_PLEASANTRY_RE = re.compile(
+    r"(?:"
+    r"(?:sure|certainly|absolutely|of\s+course)[,!.]?\s+"
+    r"i(?:\s+can|\s+will|['’]ll|['’]d\s+be\s+(?:happy|glad)\s+to)\s+help"
+    r"(?:\s+you)?(?:\s+with\s+(?:this|that))?"
+    r"|(?:i\s+)?hope\s+(?:this|that|it)\s+(?:helps|answers\s+your\s+question)"
+    r"|(?:please\s+)?let\s+me\s+know\s+if\s+you\s+"
+    rf"(?:have\s+{_QUESTIONS}|need\s+(?:any\s+)?(?:further|more)\s+(?:help|assistance|clarification))"
+    r"(?:\s+or\s+(?:need\s+further\s+clarification"
+    r"|if\s+there['’]s\s+anything\s+else\s+i\s+can\s+help\s+with))?"
+    rf"|if\s+you\s+have\s+{_QUESTIONS}(?:\s+or\s+concerns)?,?\s+"
+    r"(?:please\s+)?(?:feel\s+free\s+to\s+ask|let\s+me\s+know)"
+    rf"|(?:please\s+)?feel\s+free\s+to\s+ask(?:\s+if\s+you\s+have\s+{_QUESTIONS})?"
+    r")[.!]*",
+    re.IGNORECASE,
 )
+
+
+# A caller's own test of a claim against the evidence it rests on: an NLI
+# model, an LLM judge, a business rule. False rejects the claim.
+Check = Callable[[str, str], bool]
 
 
 class ClaimStatus(str, Enum):
@@ -269,22 +239,42 @@ class _Options:
     max_stripped_ratio: float = MAX_STRIPPED_RATIO
     min_lexical_overlap: float = MIN_LEXICAL_OVERLAP
     question_numbers: set[str] = field(default_factory=set)
+    # Each passage's content words and figures, read once per call to verify.
+    evidence: dict[str, tuple[set[str], set[str]]] = field(default_factory=dict)
+
+    def read(self, passage: Passage) -> tuple[set[str], set[str]]:
+        found = self.evidence.get(passage.id)
+        if found is None:
+            found = (_content_terms(passage.evidence), stated(passage.evidence))
+            self.evidence[passage.id] = found
+        return found
 
 
 # ------------------------------------------------------------------ helpers
 
 
-def _numbers_in(text: str) -> set[str]:
-    """Numeric tokens, comma separators removed so "1,200" matches "1200"."""
-    return {n.replace(",", "").rstrip(".") for n in _NUMBER_RE.findall(text)}
-
-
 def _content_terms(text: str) -> set[str]:
-    return {w.lower() for w in words(text) if w.lower() not in _STOPWORDS}
+    return {w.lower() for w in words(text) if w.lower() not in ENGLISH}
 
 
-def _overlap(claim_terms: set[str], passage: Passage) -> float:
-    terms = _content_terms(passage.evidence)
+def _claim_terms(text: str) -> set[str]:
+    """A claim's content words, without the function words of its language.
+
+    A claim with more of another language's function words than English ones
+    loses those too. English claims lose only the English list, exactly as
+    before, so a foreign phrase quoted in English ("pico de gallo", "C'est
+    Cheese", "al-Qaeda") keeps its words. Only the claim's side needs this:
+    overlap is the share of the claim's words found in the evidence.
+    """
+    found = [w.lower() for w in words(text)]
+    english = sum(w in ENGLISH for w in found)
+    other = sum(w in OTHER_LANGUAGES for w in found)
+    drop = ENGLISH if english >= other else STOPWORDS
+    return {w for w in found if w not in drop}
+
+
+def _overlap(claim_terms: set[str], passage: Passage, opt: _Options) -> float:
+    terms, _ = opt.read(passage)
     if not terms or not claim_terms:
         return 0.0
     return len(claim_terms & terms) / len(claim_terms)
@@ -297,9 +287,14 @@ def _without_chunk_refs(sentence: str) -> str:
     return re.sub(r"\s{2,}", " ", text).strip()
 
 
-def _is_lead_in(sentence: str) -> bool:
-    """ "The main ones are:" introduces the claims that follow and asserts nothing."""
-    return sentence.rstrip().endswith(":")
+def _asserts_nothing(sentence: str) -> bool:
+    """A lead-in ("The main ones are:"), a pleasantry, or too short to be a claim."""
+    text = sentence.strip()
+    return (
+        text.endswith(":")
+        or len(words(text)) < MIN_WORDS_PER_SENTENCE
+        or _PLEASANTRY_RE.fullmatch(text) is not None
+    )
 
 
 def _is_evidence_commentary(sentence: str) -> bool:
@@ -382,7 +377,10 @@ def _sentences(text: str) -> list[str]:
 
 
 def _supported_by_group(
-    claim_terms: set[str], claim_numbers: set[str], passages: Sequence[Passage], opt: _Options
+    claim_terms: set[str],
+    claim_numbers: frozenset[Need],
+    passages: Sequence[Passage],
+    opt: _Options,
 ) -> bool:
     """Do the passages this claim cites, taken together, support it?
 
@@ -395,15 +393,19 @@ def _supported_by_group(
     evidence_terms: set[str] = set()
     evidence_numbers: set[str] = set()
     for p in passages:
-        evidence_terms |= _content_terms(p.evidence)
-        evidence_numbers |= _numbers_in(p.evidence)
+        terms, figures_stated = opt.read(p)
+        evidence_terms |= terms
+        evidence_numbers |= figures_stated
     if len(claim_terms & evidence_terms) / len(claim_terms) < opt.min_lexical_overlap:
         return False
-    return not (claim_numbers - evidence_numbers - opt.question_numbers)
+    return not missing(claim_numbers, evidence_numbers | opt.question_numbers)
 
 
 def _minimal_support(
-    claim_terms: set[str], claim_numbers: set[str], passages: Sequence[Passage], opt: _Options
+    claim_terms: set[str],
+    claim_numbers: frozenset[Need],
+    passages: Sequence[Passage],
+    opt: _Options,
 ) -> list[Passage] | None:
     """The smallest set of these passages that together support the claim.
 
@@ -416,29 +418,33 @@ def _minimal_support(
     """
     if not _supported_by_group(claim_terms, claim_numbers, passages, opt):
         return None
-    needed_numbers = claim_numbers - opt.question_numbers
-    evidence = {p.id: (_content_terms(p.evidence), _numbers_in(p.evidence)) for p in passages}
+    needed_numbers = missing(claim_numbers, opt.question_numbers)
+    evidence = {p.id: opt.read(p) for p in passages}
     chosen: list[Passage] = []
     covered_terms: set[str] = set()
-    covered_numbers: set[str] = set()
     remaining = list(passages)
     while not _supported_by_group(claim_terms, claim_numbers, chosen, opt):
         best = max(
             remaining,
             key=lambda p: (
-                len((needed_numbers - covered_numbers) & evidence[p.id][1]),
+                -len(missing(needed_numbers, evidence[p.id][1])),
                 len((claim_terms - covered_terms) & evidence[p.id][0]),
             ),
         )
         chosen.append(best)
         remaining.remove(best)
         covered_terms |= evidence[best.id][0] & claim_terms
-        covered_numbers |= evidence[best.id][1] & needed_numbers
+        needed_numbers = missing(needed_numbers, evidence[best.id][1])
     return chosen
 
 
 def _best_supporting(
-    claim_terms: set[str], claim_numbers: set[str], candidates: Sequence[Passage], opt: _Options
+    claim_terms: set[str],
+    claim_numbers: frozenset[Need],
+    candidates: Sequence[Passage],
+    opt: _Options,
+    sentence: str,
+    checks: Sequence[Check],
 ) -> Passage | None:
     """The retrieved passage that best supports this claim, or None.
 
@@ -448,9 +454,21 @@ def _best_supporting(
     supporting = [
         p for p in candidates if _supported_by_group(claim_terms, claim_numbers, [p], opt)
     ]
-    if not supporting:
-        return None
-    return max(supporting, key=lambda p: _overlap(claim_terms, p))
+    supporting.sort(key=lambda p: _overlap(claim_terms, p, opt), reverse=True)  # stable: first wins
+    return next((p for p in supporting if _passes(sentence, [p], checks)), None)
+
+
+def _passes(sentence: str, support: Sequence[Passage], checks: Sequence[Check]) -> bool:
+    evidence = "\n\n".join(p.evidence for p in support)
+    for check in checks:
+        result = check(sentence, evidence)
+        # A score or an un-awaited coroutine is truthy, and would approve
+        # every claim without anyone noticing.
+        if not isinstance(result, bool):
+            raise TypeError(f"a check must return True or False, not {type(result).__name__}")
+        if not result:
+            return False
+    return True
 
 
 # --------------------------------------------------------------------- gate
@@ -464,6 +482,7 @@ def verify(
     citation_style: CitationStyle = "tag",
     max_stripped_ratio: float = MAX_STRIPPED_RATIO,
     min_lexical_overlap: float = MIN_LEXICAL_OVERLAP,
+    checks: Sequence[Check] = (),
 ) -> Verdict:
     """Check an answer against the passages it was generated from.
 
@@ -473,6 +492,12 @@ def verify(
 
     ``citation_style="numeric"`` reads ``[1]``, ``[2, 3]`` as 1-based positions
     in ``passages`` and writes the verified answer back in that style.
+
+    ``checks`` adds your own tests, such as an NLI model, an LLM judge or
+    ``names_in_evidence``. Each is called as ``check(claim, evidence)`` and only
+    on claims that already passed the built-in ones, so it can reject a claim
+    but never rescue one. A rejected claim is tried against the other retrieved
+    passages, then stripped. An exception from a check propagates.
 
     Thresholds must be finite numbers in [0, 1]; invalid options raise
     ``ValueError`` before verification. Even at ``max_stripped_ratio=1``,
@@ -490,7 +515,7 @@ def verify(
             raise ValueError(f"{name} must be a finite number between 0 and 1")
     passages = _with_ids(passages)
     ids = [p.id for p in passages]
-    opt = _Options(max_stripped_ratio, min_lexical_overlap, _numbers_in(question))
+    opt = _Options(max_stripped_ratio, min_lexical_overlap, stated(question))
 
     text = normalize_citations(answer)
     if citation_style == "numeric":
@@ -558,20 +583,25 @@ def verify(
             if _is_evidence_commentary(sentence):
                 accept_as_commentary(sentence.rstrip(".").strip(), tag_ids, cited)
                 continue
-            if _is_lead_in(sentence) or len(words(sentence)) < MIN_WORDS_PER_SENTENCE:
+            if _asserts_nothing(sentence):
                 continue  # not a claim; counts neither for nor against
             total += 1
             plain = _LIST_MARKER_RE.sub("", sentence)
-            terms = _content_terms(sentence)
-            numbers = _numbers_in(plain)
+            terms = _claim_terms(sentence)
             polarity = statement(plain)
             quoted = figures(plain)
+            numbers = needed(plain, quoted)
             eligible = [
                 p
                 for p in cited
                 if polarity_guard.allows(polarity, p) and unit_guard.allows(quoted, p)
             ]
             support = _minimal_support(terms, numbers, eligible, opt)
+            if support is not None and not _passes(sentence, support, checks):
+                # The smallest support may leave out a cited passage that
+                # holds what the check looks for, so ask about all of them.
+                whole = len(eligible) > len(support) and _passes(sentence, eligible, checks)
+                support = eligible if whole else None
             status = ClaimStatus.SUPPORTED
             if support is None:
                 # The passages it cites do not support it (or were never
@@ -584,13 +614,12 @@ def verify(
                     for p in passages
                     if polarity_guard.allows(polarity, p) and unit_guard.allows(quoted, p)
                 ]
-                found = _best_supporting(terms, numbers, eligible, opt)
+                found = _best_supporting(terms, numbers, eligible, opt, sentence, checks)
                 if found is None:
                     stripped += 1
-                    missing = tuple(sorted(numbers - opt.question_numbers - _all_numbers(cited)))
-                    claims.append(
-                        Claim(sentence, ClaimStatus.STRIPPED, tuple(tag_ids), (), missing)
-                    )
+                    known = opt.question_numbers | _all_numbers(cited, opt)
+                    absent = tuple(sorted({n.value for n in missing(numbers, known)}))
+                    claims.append(Claim(sentence, ClaimStatus.STRIPPED, tuple(tag_ids), (), absent))
                     continue
                 support = [found]
                 status = ClaimStatus.REPAIRED
@@ -607,7 +636,7 @@ def verify(
                     cited_ids.append(p.id)
 
     if total == 0:
-        # Nothing but lead-ins and passage references: no claim was made, so
+        # Nothing but lead-ins, pleasantries and passage references: no claim was made, so
         # there is nothing to stand behind. Fail closed, as for no citations.
         return _failed(text, tuple(claims), 1.0)
 
@@ -630,10 +659,10 @@ def verify(
     )
 
 
-def _all_numbers(passages: Sequence[Passage]) -> set[str]:
+def _all_numbers(passages: Sequence[Passage], opt: _Options) -> set[str]:
     out: set[str] = set()
     for p in passages:
-        out |= _numbers_in(p.evidence)
+        out |= opt.read(p)[1]
     return out
 
 

@@ -93,3 +93,14 @@ def test_model_refusal_passes_through_with_a_reason() -> None:
     v = verify(REFUSAL_SENTINEL, PRICING, citation_style="numeric")
     assert v.is_refusal
     assert v.refusal is not None and v.refusal.value == "INSUFFICIENT_EVIDENCE"
+
+
+def test_a_lenient_judge_cannot_approve_an_invented_figure() -> None:
+    passages = passages_from_texts(["Customers may request a refund within 30 days."])
+    v = verify(
+        "Customers may request a refund within 60 days [1].",
+        passages,
+        citation_style="numeric",
+        checks=[lambda claim, evidence: True],
+    )
+    assert not v.ok

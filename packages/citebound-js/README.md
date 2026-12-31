@@ -9,7 +9,7 @@ answer that is mostly unsupported is **refused** with a reason code. No model ca
 no API key, no network, zero dependencies, and the same verdict on every run.
 
 This is the TypeScript port of the [Python library](https://github.com/92kareeem/citebound/tree/main/packages/citebound).
-**Its verdicts are identical**: CI replays more than 2,400 recorded Python verdicts
+**Its verdicts are identical**: CI replays more than 5,500 recorded Python verdicts
 (every benchmark case, every input from the Python test suite, and generated
 cases aimed at Unicode digits, whitespace and case) and fails on any difference.
 
@@ -98,8 +98,9 @@ The adapters are duck-typed, so citebound depends on neither framework.
 | is supported by nothing retrieved | **stripped**: removed |
 
 Support means: enough of the sentence's content words appear in the cited
-evidence, **every figure** in the sentence appears there, the evidence does not
-state the opposite polarity ("not permitted" vs "permitted", "must" vs "may",
+evidence, **every figure** in the sentence appears there ("thirty" matches 30 and
+"5:00 pm" matches 17:00; a bare "two" or "three" in words is let through), the
+evidence does not state the opposite polarity ("not permitted" vs "permitted", "must" vs "may",
 "before" vs "after"), and it does not quote the same figure with a different
 unit ("3 days" vs "3 months"). If more than `maxStrippedRatio` (default 0.5) of
 the sentences are stripped, the verdict is `ok: false`.
@@ -116,18 +117,41 @@ apply unchanged, and every benchmark case is part of this package's parity suite
 | Metric | Hand-written, 52 pairs | **Derived from RAGTruth, 134 pairs** |
 |---|---|---|
 | Pair accuracy | 63% (33 of 52) | **24% (32 of 134)** |
-| Wrong claims caught | 34 of 51 | 39 of 134 |
-| Right claims dropped | 3 of 53 | 20 of 134 |
+| Wrong claims caught | 34 of 51 | 38 of 134 |
+| Right claims dropped | 3 of 53 | 16 of 134 |
 
 **Read 24% as the share of real, human-labelled hallucinations a deterministic
 layer catches on its own, never as a detection rate.** It checks evidence, not
-meaning: strong on fabricated figures, wrong citations, negation and swapped
-units; weak on paraphrase. Use it as a floor under an LLM judge or an NLI model,
+meaning: strong on fabricated figures, swapped units and wrong citations;
+weak on negation, names and paraphrase. Use it as a floor under an LLM judge or an NLI model,
 not as a replacement for one.
+
+## Add your own judge
+
+The built-in checks compare words and figures, not meaning. To cover meaning
+too, pass any function that takes a claim and its evidence and returns a
+boolean. `verify` takes synchronous checks; `verifyAsync` also takes
+asynchronous ones and asks about all claims at once:
+
+```ts
+import { namesInEvidence, verifyAsync } from "citebound";
+
+const v = await verifyAsync(answer, passages, question, {
+  citationStyle: "numeric",
+  checks: [namesInEvidence, async (claim, evidence) => (await judge(claim, evidence)) > 0.5],
+});
+```
+
+A check runs only on claims that already passed the built-in ones, so a lenient
+judge can never approve an invented figure. `namesInEvidence` is included and
+strict: see [how precise it is](../citebound/README.md#add-your-own-judge)
+before turning it on.
 
 ## API
 
-- `verify(answer, passages, question?, { citationStyle?, maxStrippedRatio?, minLexicalOverlap? })` returns a `Verdict`
+- `verify(answer, passages, question?, { citationStyle?, maxStrippedRatio?, minLexicalOverlap?, checks? })` returns a `Verdict`;
+  `verifyAsync` takes the same arguments with checks that may be asynchronous
+- `namesInEvidence`, `unseenNames`: the included opt-in check
 - `Verdict`: `ok`, `passed`, `answer`, `claims`, `stripped`, `strippedRatio`, `citedIds`,
   `repairedCitations`, `refusal`, `isRefusal`, `safeText()`, `toDict()`
   (`JSON.stringify(verdict)` gives the same JSON as the Python library's `to_dict()`)

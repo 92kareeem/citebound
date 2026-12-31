@@ -11,21 +11,26 @@ import { describe, expect, it } from "vitest";
 
 import {
   isRefusal,
+  namesInEvidence,
   normalizeCitations,
   numericToTags,
   Passage,
   stripCitations,
   tagsToNumeric,
+  unseenNames,
   verify,
   type VerifyOptions,
 } from "../src/index.js";
+import { scan, stated } from "../src/numbers.js";
+import { compareCodePoints } from "../src/py.js";
+import { ENGLISH, OTHER_LANGUAGES } from "../src/stopwords.js";
 
 type Json = Record<string, unknown>;
 interface GoldenRecord {
-  kind: "verify" | "text";
+  kind: "verify" | "text" | "stopwords" | "names" | "figures";
   source: string;
   input: Json;
-  output?: Json;
+  output?: Json | string[];
   error?: string;
 }
 
@@ -47,6 +52,7 @@ function options(o: Json): VerifyOptions {
   if ("citation_style" in o) out.citationStyle = value(o.citation_style);
   if ("max_stripped_ratio" in o) out.maxStrippedRatio = value(o.max_stripped_ratio);
   if ("min_lexical_overlap" in o) out.minLexicalOverlap = value(o.min_lexical_overlap);
+  if ("checks" in o) out.checks = [namesInEvidence]; // the only check both sides have
   return out as VerifyOptions;
 }
 
@@ -70,7 +76,7 @@ const canonical = (x: unknown) => JSON.stringify(x);
 describe("parity with the Python library", () => {
   it("has a golden file covering every source", () => {
     const sources = new Set(records.map((r) => r.source.split(":")[0]));
-    expect([...sources].sort()).toEqual(["benchmark", "generated", "multilingual", "tests", "text"]);
+    expect([...sources].sort()).toEqual(["benchmark", "constants", "figures", "generated", "multilingual", "names", "pleasantry", "tests", "text", "units"]);
     expect(records.length).toBeGreaterThan(2000);
   });
 
@@ -110,4 +116,32 @@ describe("parity with the Python library", () => {
       }).toEqual(record.output);
     },
   );
+
+  it.each(records.filter((r) => r.kind === "names").map((r) => [r.source, r] as const))(
+    "unseen names %s",
+    (_source, record) => {
+      const { claim, evidence } = record.input as { claim: string; evidence: string };
+      expect(unseenNames(claim, evidence)).toEqual(record.output);
+    },
+  );
+
+  it.each(records.filter((r) => r.kind === "figures").map((r) => [r.source, r] as const))(
+    "reads %s",
+    (_source, record) => {
+      const text = record.input.text as string;
+      expect({
+        figures: scan(text).map((f) => [f.value, text.slice(f.start, f.end), f.spelled]),
+        stated: [...stated(text)].sort(compareCodePoints),
+      }).toEqual(record.output);
+    },
+  );
+
+  it("uses the same function-word lists", () => {
+    const record = records.find((r) => r.kind === "stopwords");
+    const sorted = (s: ReadonlySet<string>) => [...s].sort(compareCodePoints); // as Python sorts
+    expect(record?.output).toEqual({
+      english: sorted(ENGLISH),
+      other_languages: sorted(OTHER_LANGUAGES),
+    });
+  });
 });

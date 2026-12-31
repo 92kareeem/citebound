@@ -36,7 +36,7 @@ invalid labels and missing, nonreciprocal or cross-class pairs before scoring.
 Two-keep citation-repair controls remain valid. No labels or verifier behavior
 were changed by introducing these checks.
 
-## Two case sets
+## Three case sets
 
 The set in this directory is **hand-written**, which makes it precise about one
 failure mode at a time and open to the objection that the same person wrote the
@@ -53,6 +53,9 @@ python benchmark/run.py --dir benchmark/derived
 Read them together. The hand-written set says which specific mutations the gate
 can see; the derived set says how much of the real problem that reaches. The
 answers are very different, and both are in CI.
+
+[`edits/`](edits/) adds one known error to real, clean answers and scores
+`citebound` next to published hallucination detectors on the same cases.
 
 ## Why pairs
 

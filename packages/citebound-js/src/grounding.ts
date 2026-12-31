@@ -26,6 +26,7 @@ import {
   numericToTags,
   tagsToNumeric,
 } from "./citations.js";
+import { missing, type Need, needed, stated } from "./numbers.js";
 import { type Passage, type PassageInit, withIds } from "./passages.js";
 import { PolarityGuard, statement } from "./polarity.js";
 import {
@@ -33,7 +34,6 @@ import {
   compareCodePoints,
   D,
   END,
-  findAll,
   ignoreCase,
   rstrip,
   S,
@@ -42,6 +42,7 @@ import {
 } from "./py.js";
 import { isRefusal, RefusalReason, refusalText } from "./refusal.js";
 import { figures, UnitGuard } from "./units.js";
+import { ENGLISH, OTHER_LANGUAGES, STOPWORDS } from "./stopwords.js";
 import { words } from "./words.js";
 
 /** Refuse only if MOST of the answer is ungrounded. */
@@ -51,7 +52,6 @@ export const MIN_LEXICAL_OVERLAP = 0.25;
 /** A sentence needs at least this many real words to count as a claim. */
 export const MIN_WORDS_PER_SENTENCE = 2;
 
-const NUMBER_RE = new RegExp(`[${D}][${D},]*\\.?[${D}]*`, "gu");
 // Markdown list markers, stripped before numbers are extracted, so "1. The
 // window is 30 days" is not read as a claim about the number one.
 const LIST_MARKER_RE = new RegExp(`^[${S}]*(?:[-*+]|[${D}]+[.)])[${S}]+`, "u");
@@ -87,13 +87,26 @@ const BARE_CITATION_RE = ignoreCase(
     `(?:${SP}*(?:,${SP}*and|,|and|-|to)${SP}*[${D}]+)*\\)?\\.?${END}`,
 );
 const HAS_DIGIT_RE = new RegExp(`[${D}]`, "u");
+// Chat pleasantries: "Sure, I can help you with that!", "I hope this helps!".
+// The whole sentence must match and every word is fixed, so there is no slot
+// for a topic. See grounding.py for the wording left out on purpose.
+const QUESTIONS = `any${SP}+(?:(?:other|further|more|additional)${SP}+)?questions`;
+const PLEASANTRY_RE = ignoreCase(
+  `^(?:` +
+    `(?:sure|certainly|absolutely|of${SP}+course)[,!.]?${SP}+` +
+    `i(?:${SP}+can|${SP}+will|['’]ll|['’]d${SP}+be${SP}+(?:happy|glad)${SP}+to)${SP}+help` +
+    `(?:${SP}+you)?(?:${SP}+with${SP}+(?:this|that))?` +
+    `|(?:i${SP}+)?hope${SP}+(?:this|that|it)${SP}+(?:helps|answers${SP}+your${SP}+question)` +
+    `|(?:please${SP}+)?let${SP}+me${SP}+know${SP}+if${SP}+you${SP}+` +
+    `(?:have${SP}+${QUESTIONS}|need${SP}+(?:any${SP}+)?(?:further|more)${SP}+(?:help|assistance|clarification))` +
+    `(?:${SP}+or${SP}+(?:need${SP}+further${SP}+clarification` +
+    `|if${SP}+there['’]s${SP}+anything${SP}+else${SP}+i${SP}+can${SP}+help${SP}+with))?` +
+    `|if${SP}+you${SP}+have${SP}+${QUESTIONS}(?:${SP}+or${SP}+concerns)?,?${SP}+` +
+    `(?:please${SP}+)?(?:feel${SP}+free${SP}+to${SP}+ask|let${SP}+me${SP}+know)` +
+    `|(?:please${SP}+)?feel${SP}+free${SP}+to${SP}+ask(?:${SP}+if${SP}+you${SP}+have${SP}+${QUESTIONS})?` +
+    `)[.!]*$`,
+);
 
-const STOPWORDS = new Set([
-  "a", "an", "and", "are", "as", "at", "be", "been", "but", "by", "can", "do", "does", "for",
-  "from", "had", "has", "have", "if", "in", "into", "is", "it", "its", "may", "must", "not", "of",
-  "on", "or", "should", "that", "the", "their", "there", "these", "this", "to", "was", "were",
-  "will", "with", "you", "your", "we", "our", "they", "them", "he", "she", "his", "her",
-]);
 
 export const ClaimStatus = {
   /** Kept: the cited passages support it. */
@@ -217,33 +230,79 @@ export class Verdict {
   }
 }
 
+/**
+ * Your own test of a claim against the evidence it rests on. `false` rejects
+ * the claim; it must return a boolean, not a score.
+ */
+export type Check = (claim: string, evidence: string) => boolean;
+/** A check that may be asynchronous, for `verifyAsync`: an NLI model, an LLM judge. */
+export type AsyncCheck = (claim: string, evidence: string) => boolean | Promise<boolean>;
+
 export interface VerifyOptions {
   /** `"numeric"` reads `[1]`, `[2, 3]` as 1-based positions in `passages`. */
   citationStyle?: CitationStyle;
   maxStrippedRatio?: number;
   minLexicalOverlap?: number;
+  /**
+   * Run on claims that already passed the built-in checks, so they can reject
+   * a claim but never rescue one. A rejected claim is tried against the other
+   * retrieved passages, then stripped.
+   */
+  checks?: readonly Check[];
+}
+
+export interface VerifyAsyncOptions extends Omit<VerifyOptions, "checks"> {
+  checks?: readonly AsyncCheck[];
 }
 
 interface Options {
   maxStrippedRatio: number;
   minLexicalOverlap: number;
   questionNumbers: Set<string>;
+  /** A passage's content words and figures, read once per call to verify. */
+  read(passage: Passage): Evidence;
+}
+
+type Evidence = readonly [terms: ReadonlySet<string>, numbers: ReadonlySet<string>];
+
+function evidenceReader(): (passage: Passage) => Evidence {
+  const seen = new Map<string, Evidence>();
+  return (passage) => {
+    let found = seen.get(passage.id);
+    if (found === undefined) {
+      found = [contentTerms(passage.evidence), stated(passage.evidence)];
+      seen.set(passage.id, found);
+    }
+    return found;
+  };
 }
 
 // ------------------------------------------------------------------- helpers
-
-function numbersIn(text: string): Set<string> {
-  // Comma separators removed so "1,200" matches "1200".
-  return new Set(findAll(NUMBER_RE, text).map((n) => n.replaceAll(",", "").replace(/\.+$/, "")));
-}
 
 function contentTerms(text: string): Set<string> {
   const out = new Set<string>();
   for (const w of words(text)) {
     const lower = w.toLowerCase();
-    if (!STOPWORDS.has(lower)) out.add(lower);
+    if (!ENGLISH.has(lower)) out.add(lower);
   }
   return out;
+}
+
+/**
+ * A claim's content words, without the function words of its language. A
+ * claim with more of another language's function words than English ones
+ * loses those too; English claims lose only the English list.
+ */
+function claimTerms(text: string): Set<string> {
+  const found = words(text).map((w) => w.toLowerCase());
+  let english = 0;
+  let other = 0;
+  for (const w of found) {
+    if (ENGLISH.has(w)) english++;
+    if (OTHER_LANGUAGES.has(w)) other++;
+  }
+  const drop = english >= other ? ENGLISH : STOPWORDS;
+  return new Set(found.filter((w) => !drop.has(w)));
 }
 
 function intersectionSize(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
@@ -252,12 +311,12 @@ function intersectionSize(a: ReadonlySet<string>, b: ReadonlySet<string>): numbe
   return n;
 }
 
-function minus(a: ReadonlySet<string>, ...others: ReadonlySet<string>[]): Set<string> {
-  return new Set([...a].filter((x) => !others.some((o) => o.has(x))));
+function minus(a: ReadonlySet<string>, b: ReadonlySet<string>): Set<string> {
+  return new Set([...a].filter((x) => !b.has(x)));
 }
 
-function overlap(claimTerms: ReadonlySet<string>, passage: Passage): number {
-  const terms = contentTerms(passage.evidence);
+function overlap(claimTerms: ReadonlySet<string>, passage: Passage, opt: Options): number {
+  const [terms] = opt.read(passage);
   if (!terms.size || !claimTerms.size) return 0;
   return intersectionSize(claimTerms, terms) / claimTerms.size;
 }
@@ -269,9 +328,12 @@ function withoutChunkRefs(sentence: string): string {
   return strip(text.replace(RUNS_OF_SPACE_RE, " "));
 }
 
-/** "The main ones are:" introduces the claims that follow and asserts nothing. */
-function isLeadIn(sentence: string): boolean {
-  return rstrip(sentence).endsWith(":");
+/** A lead-in ("The main ones are:"), a pleasantry, or too short to be a claim. */
+function assertsNothing(sentence: string): boolean {
+  const text = strip(sentence);
+  return (
+    text.endsWith(":") || words(text).length < MIN_WORDS_PER_SENTENCE || PLEASANTRY_RE.test(text)
+  );
 }
 
 /** A blanket admission of no answer, naming no specific topic. */
@@ -322,7 +384,7 @@ function sentences(prose: string): string[] {
 /** Do the passages this claim cites, taken together, support it? */
 function supportedByGroup(
   claimTerms: ReadonlySet<string>,
-  claimNumbers: ReadonlySet<string>,
+  claimNumbers: readonly Need[],
   passages: readonly Passage[],
   opt: Options,
 ): boolean {
@@ -330,13 +392,14 @@ function supportedByGroup(
   const evidenceTerms = new Set<string>();
   const evidenceNumbers = new Set<string>();
   for (const p of passages) {
-    for (const t of contentTerms(p.evidence)) evidenceTerms.add(t);
-    for (const n of numbersIn(p.evidence)) evidenceNumbers.add(n);
+    const [terms, numbers] = opt.read(p);
+    for (const t of terms) evidenceTerms.add(t);
+    for (const n of numbers) evidenceNumbers.add(n);
   }
   if (intersectionSize(claimTerms, evidenceTerms) / claimTerms.size < opt.minLexicalOverlap) {
     return false;
   }
-  return minus(claimNumbers, evidenceNumbers, opt.questionNumbers).size === 0;
+  return missing(claimNumbers, evidenceNumbers, opt.questionNumbers).length === 0;
 }
 
 /** The first element with the largest key, as Python's `max()` returns. */
@@ -357,32 +420,28 @@ function maxBy<T>(items: readonly T[], key: (item: T) => readonly number[]): T {
 /** The smallest set of these passages that together support the claim (greedy). */
 function minimalSupport(
   claimTerms: ReadonlySet<string>,
-  claimNumbers: ReadonlySet<string>,
+  claimNumbers: readonly Need[],
   passages: readonly Passage[],
   opt: Options,
 ): Passage[] | null {
   if (!supportedByGroup(claimTerms, claimNumbers, passages, opt)) return null;
-  const neededNumbers = minus(claimNumbers, opt.questionNumbers);
-  const evidence = new Map(
-    passages.map((p) => [p.id, [contentTerms(p.evidence), numbersIn(p.evidence)] as const]),
-  );
+  let neededNumbers = missing(claimNumbers, opt.questionNumbers);
   const chosen: Passage[] = [];
   const coveredTerms = new Set<string>();
-  const coveredNumbers = new Set<string>();
   const remaining = [...passages];
   while (!supportedByGroup(claimTerms, claimNumbers, chosen, opt)) {
     const best = maxBy(remaining, (p) => {
-      const [terms, numbers] = evidence.get(p.id)!;
+      const [terms, numbers] = opt.read(p);
       return [
-        intersectionSize(minus(neededNumbers, coveredNumbers), numbers),
+        -missing(neededNumbers, numbers).length,
         intersectionSize(minus(claimTerms, coveredTerms), terms),
       ];
     });
     chosen.push(best);
     remaining.splice(remaining.indexOf(best), 1);
-    const [terms, numbers] = evidence.get(best.id)!;
+    const [terms, numbers] = opt.read(best);
     for (const t of terms) if (claimTerms.has(t)) coveredTerms.add(t);
-    for (const n of numbers) if (neededNumbers.has(n)) coveredNumbers.add(n);
+    neededNumbers = missing(neededNumbers, numbers);
   }
   return chosen;
 }
@@ -390,21 +449,37 @@ function minimalSupport(
 /** The retrieved passage that best supports this claim, or null. */
 function bestSupporting(
   claimTerms: ReadonlySet<string>,
-  claimNumbers: ReadonlySet<string>,
+  claimNumbers: readonly Need[],
   candidates: readonly Passage[],
   opt: Options,
+  sentence: string,
+  checks: readonly Check[],
 ): Passage | null {
   const supporting = candidates.filter((p) =>
     supportedByGroup(claimTerms, claimNumbers, [p], opt),
   );
-  if (!supporting.length) return null;
-  return maxBy(supporting, (p) => [overlap(claimTerms, p)]);
+  // Highest overlap first; the sort is stable, so the earlier passage wins a tie.
+  const ranked = supporting
+    .map((p) => [overlap(claimTerms, p, opt), p] as const)
+    .sort((a, b) => b[0] - a[0]);
+  return ranked.find(([, p]) => passes(sentence, [p], checks))?.[1] ?? null;
 }
 
-function allNumbers(passages: readonly Passage[]): Set<string> {
-  const out = new Set<string>();
-  for (const p of passages) for (const n of numbersIn(p.evidence)) out.add(n);
-  return out;
+function passes(
+  sentence: string,
+  support: readonly Passage[],
+  checks: readonly Check[],
+): boolean {
+  const evidence = support.map((p) => p.evidence).join("\n\n");
+  for (const check of checks) {
+    const result: unknown = check(sentence, evidence);
+    // A score or a promise is truthy, and would approve every claim silently.
+    if (typeof result !== "boolean") {
+      throw new TypeError("a check must return true or false (use verifyAsync for async checks)");
+    }
+    if (!result) return false;
+  }
+  return true;
 }
 
 function failed(claims: readonly Claim[], ratio: number): Verdict {
@@ -454,8 +529,10 @@ export function verify(
       "min_lexical_overlap",
       options.minLexicalOverlap === undefined ? MIN_LEXICAL_OVERLAP : options.minLexicalOverlap,
     ),
-    questionNumbers: numbersIn(question),
+    questionNumbers: stated(question),
+    read: evidenceReader(),
   };
+  const checks = options.checks ?? [];
   const retrieved = withIds(passages);
   const ids = retrieved.map((p) => p.id);
   const position = new Map(ids.map((id, i) => [id, i] as const));
@@ -514,28 +591,41 @@ export function verify(
         acceptAsCommentary(strip(rstrip(sentence, ".")), tagIds, cited);
         continue;
       }
-      if (isLeadIn(sentence) || words(sentence).length < MIN_WORDS_PER_SENTENCE) {
+      if (assertsNothing(sentence)) {
         continue; // not a claim; counts neither for nor against
       }
       total += 1;
       const plain = sentence.replace(LIST_MARKER_RE, "");
-      const terms = contentTerms(sentence);
-      const numbers = numbersIn(plain);
+      const terms = claimTerms(sentence);
       const polarity = statement(plain);
       const quoted = figures(plain);
+      const numbers = needed(plain, quoted);
       const allowed = (p: Passage) => polarityGuard.allows(polarity, p) && unitGuard.allows(quoted, p);
-      let support = minimalSupport(terms, numbers, cited.filter(allowed), opt);
+      const eligible = cited.filter(allowed);
+      let support = minimalSupport(terms, numbers, eligible, opt);
+      if (support !== null && !passes(sentence, support, checks)) {
+        // The smallest support may leave out a cited passage that holds what
+        // the check looks for, so ask about all of them.
+        const whole = eligible.length > support.length && passes(sentence, eligible, checks);
+        support = whole ? eligible : null;
+      }
       let status: ClaimStatus = ClaimStatus.SUPPORTED;
       if (support === null) {
         // Before stripping, look for a retrieved passage that does support
         // it, and re-point the citation so clicking it lands on the claim.
-        const best = bestSupporting(terms, numbers, retrieved.filter(allowed), opt);
+        const best = bestSupporting(
+          terms,
+          numbers,
+          retrieved.filter(allowed),
+          opt,
+          sentence,
+          checks,
+        );
         if (best === null) {
           stripped += 1;
-          const missing = [...minus(numbers, opt.questionNumbers, allNumbers(cited))].sort(
-            compareCodePoints,
-          );
-          claims.push(claim(sentence, ClaimStatus.STRIPPED, tagIds, [], missing));
+          const unmet = missing(numbers, opt.questionNumbers, ...cited.map((p) => opt.read(p)[1]));
+          const absent = [...new Set(unmet.map((n) => n.value))].sort(compareCodePoints);
+          claims.push(claim(sentence, ClaimStatus.STRIPPED, tagIds, [], absent));
           continue;
         }
         support = [best];
@@ -569,4 +659,33 @@ export function verify(
     repaired,
     ok ? null : RefusalReason.UNVERIFIABLE_ANSWER,
   );
+}
+
+/**
+ * `verify` with checks that may be asynchronous. Claims are checked
+ * concurrently, and each claim and evidence pair is asked about once per check.
+ */
+export async function verifyAsync(
+  answer: string,
+  passages: ReadonlyArray<Passage | PassageInit>,
+  question = "",
+  options: VerifyAsyncOptions = {},
+): Promise<Verdict> {
+  // Run the synchronous gate treating unanswered questions as passed, ask
+  // them all at once, and repeat until the gate has nothing new to ask. A
+  // rejection can raise a new question (is there another passage?), and there
+  // are finitely many, so this ends.
+  const answers = new Map<string, boolean>();
+  for (;;) {
+    const open = new Map<string, () => boolean | Promise<boolean>>();
+    const checks = (options.checks ?? []).map((check, i): Check => (claim, evidence) => {
+      const key = JSON.stringify([i, claim, evidence]);
+      if (answers.has(key)) return answers.get(key)!;
+      open.set(key, () => check(claim, evidence));
+      return true;
+    });
+    const verdict = verify(answer, passages, question, { ...options, checks });
+    if (!open.size) return verdict;
+    await Promise.all([...open].map(async ([key, ask]) => answers.set(key, await ask())));
+  }
 }

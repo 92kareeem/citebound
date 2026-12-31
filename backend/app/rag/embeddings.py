@@ -127,7 +127,9 @@ def _embed_onnx(texts: list[str], batch_size: int = 32) -> np.ndarray:
         m = mask[..., None].astype(np.float32)
         out.append((hidden * m).sum(axis=1) / np.clip(m.sum(axis=1), 1e-9, None))
     vecs = np.vstack(out).astype(np.float32)
-    return vecs / np.clip(np.linalg.norm(vecs, axis=1, keepdims=True), 1e-9, None)
+    norms: np.ndarray = np.linalg.norm(vecs, axis=1, keepdims=True)
+    unit: np.ndarray = vecs / np.clip(norms, 1e-9, None)
+    return unit
 
 
 def embed_texts(texts: list[str]) -> np.ndarray:

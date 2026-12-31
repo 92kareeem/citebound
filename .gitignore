@@ -36,3 +36,6 @@ Citebound-Architecture-and-Documentation.pdf
 # raw load-test output (the published summary lives in docs/benchmarks/)
 benchmarks/results/
 build/
+
+# RAGTruth, downloaded by packages/citebound/benchmark/edits
+.ragtruth/
