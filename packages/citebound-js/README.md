@@ -98,8 +98,9 @@ The adapters are duck-typed, so citebound depends on neither framework.
 | is supported by nothing retrieved | **stripped**: removed |
 
 Support means: enough of the sentence's content words appear in the cited
-evidence, **every figure** in the sentence appears there, the evidence does not
-state the opposite polarity ("not permitted" vs "permitted", "must" vs "may",
+evidence, **every figure** in the sentence appears there ("thirty" matches 30 and
+"5:00 pm" matches 17:00; a bare "two" or "three" in words is let through), the
+evidence does not state the opposite polarity ("not permitted" vs "permitted", "must" vs "may",
 "before" vs "after"), and it does not quote the same figure with a different
 unit ("3 days" vs "3 months"). If more than `maxStrippedRatio` (default 0.5) of
 the sentences are stripped, the verdict is `ok: false`.
@@ -115,11 +116,11 @@ apply unchanged, and every benchmark case is part of this package's parity suite
 
 | Metric | Hand-written, 52 pairs | **Derived from RAGTruth, 134 pairs** |
 |---|---|---|
-| Pair accuracy | 63% (33 of 52) | **24% (32 of 134)** |
-| Wrong claims caught | 34 of 51 | 39 of 134 |
-| Right claims dropped | 3 of 53 | 20 of 134 |
+| Pair accuracy | 63% (33 of 52) | **23% (31 of 134)** |
+| Wrong claims caught | 34 of 51 | 37 of 134 |
+| Right claims dropped | 3 of 53 | 16 of 134 |
 
-**Read 24% as the share of real, human-labelled hallucinations a deterministic
+**Read 23% as the share of real, human-labelled hallucinations a deterministic
 layer catches on its own, never as a detection rate.** It checks evidence, not
 meaning: strong on fabricated figures, wrong citations, negation and swapped
 units; weak on paraphrase. Use it as a floor under an LLM judge or an NLI model,

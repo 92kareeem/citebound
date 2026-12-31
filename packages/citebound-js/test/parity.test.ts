@@ -21,12 +21,13 @@ import {
   verify,
   type VerifyOptions,
 } from "../src/index.js";
+import { scan, stated } from "../src/numbers.js";
 import { compareCodePoints } from "../src/py.js";
 import { ENGLISH, OTHER_LANGUAGES } from "../src/stopwords.js";
 
 type Json = Record<string, unknown>;
 interface GoldenRecord {
-  kind: "verify" | "text" | "stopwords" | "names";
+  kind: "verify" | "text" | "stopwords" | "names" | "figures";
   source: string;
   input: Json;
   output?: Json | string[];
@@ -75,7 +76,7 @@ const canonical = (x: unknown) => JSON.stringify(x);
 describe("parity with the Python library", () => {
   it("has a golden file covering every source", () => {
     const sources = new Set(records.map((r) => r.source.split(":")[0]));
-    expect([...sources].sort()).toEqual(["benchmark", "constants", "generated", "multilingual", "names", "tests", "text"]);
+    expect([...sources].sort()).toEqual(["benchmark", "constants", "figures", "generated", "multilingual", "names", "tests", "text"]);
     expect(records.length).toBeGreaterThan(2000);
   });
 
@@ -121,6 +122,17 @@ describe("parity with the Python library", () => {
     (_source, record) => {
       const { claim, evidence } = record.input as { claim: string; evidence: string };
       expect(unseenNames(claim, evidence)).toEqual(record.output);
+    },
+  );
+
+  it.each(records.filter((r) => r.kind === "figures").map((r) => [r.source, r] as const))(
+    "reads %s",
+    (_source, record) => {
+      const text = record.input.text as string;
+      expect({
+        figures: scan(text).map((f) => [f.value, text.slice(f.start, f.end), f.spelled]),
+        stated: [...stated(text)].sort(compareCodePoints),
+      }).toEqual(record.output);
     },
   );
 

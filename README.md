@@ -134,7 +134,8 @@ Four steps run on every answer:
 | One sentence cites `[1][2][3]` after a summary | It's checked against all three passages together, but keeps only the citations it actually relies on |
 | List markers (`1.`), lead-ins ("The main ones are:") | These aren't treated as claims |
 | `【1】`, `[ chunk: id ]`, full-width brackets | Read as citations. `[sic]` isn't |
-| `1,200` vs `1200` | Treated as the same number |
+| `1,200` vs `1200`, `4.0` vs `4`, "thirty" vs `30`, "5:00 pm" vs `17:00` | Treated as the same number |
+| "The two women argued" (zero to three in words, with no unit) | Not held to the passage, which may simply name them. "Two days" is |
 | The model replies `INSUFFICIENT_CONTEXT` | Passed through as a proper refusal (`INSUFFICIENT_EVIDENCE`) |
 | The answer contains no parseable citations | Fails closed |
 
@@ -334,14 +335,14 @@ Two benchmarks ship in this repository, and both run in CI. The second one matte
 
 | Metric | Hand-written, 52 pairs | **Derived from RAGTruth, 134 pairs** |
 |---|---|---|
-| **Pair accuracy** | 63% (33 of 52) | **24% (32 of 134)** |
-| Wrong claims caught | 34 of 51 | 39 of 134 |
-| Right claims dropped | 3 of 53 | 20 of 134 |
+| **Pair accuracy** | 63% (33 of 52) | **23% (31 of 134)** |
+| Wrong claims caught | 34 of 51 | 37 of 134 |
+| Right claims dropped | 3 of 53 | 16 of 134 |
 
 - **The hand-written set** changes one operator or one unit at a time. It shows exactly which kinds of failure the gate can see.
 - **The derived set** is built from [RAGTruth](https://arxiv.org/abs/2401.00396)'s human-labelled hallucination spans. Every sentence was written by a production model and judged by someone other than us, so it shows how much of the real-world problem the gate reaches.
 
-**Read 24% as the share of real hallucinations a deterministic layer catches on its own, not as a detection rate.** The gap between the two columns is the honest limit of this approach. A lexical gate sees a flipped operator and an invented figure. It doesn't see a paraphrase, or a fabrication phrased in the source's own words. That's what a judge or NLI model is for, and Citebound is the **floor underneath one**, not a replacement. [Plug yours in](packages/citebound#add-your-own-judge) with `checks=[...]`: it runs only on claims that already passed, so it can reject one but never approve an invented figure.
+**Read 23% as the share of real hallucinations a deterministic layer catches on its own, not as a detection rate.** The gap between the two columns is the honest limit of this approach. A lexical gate sees a flipped operator and an invented figure. It doesn't see a paraphrase, or a fabrication phrased in the source's own words. That's what a judge or NLI model is for, and Citebound is the **floor underneath one**, not a replacement. [Plug yours in](packages/citebound#add-your-own-judge) with `checks=[...]`: it runs only on claims that already passed, so it can reject one but never approve an invented figure.
 
 **Why pair accuracy?** One-sided metrics are easy to game: a verifier that refuses everything never wrongly accepts anything, and it's useless. With pair accuracy, you score only by rejecting the bad claim **and** keeping its near-identical good twin. Refusing everything scores zero, and so does accepting everything.
 

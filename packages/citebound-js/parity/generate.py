@@ -33,7 +33,7 @@ PACKAGE = HERE.parent.parent / "citebound"
 sys.path.insert(0, str(PACKAGE / "src"))
 
 import citebound  # noqa: E402
-from citebound import citations, grounding, names, refusal, stopwords  # noqa: E402
+from citebound import citations, grounding, names, numbers, refusal, stopwords  # noqa: E402
 from citebound.passages import Passage, passages_from_texts  # noqa: E402
 
 GOLDEN = HERE / "golden.jsonl"
@@ -593,6 +593,77 @@ def generated_names(rng: random.Random) -> list[dict[str, Any]]:
     return out
 
 
+FIGURE_VOCABULARY = """
+zero one two three five nine ten eleven nineteen twenty thirty sixty ninety Two SIXTY Forty-Five
+hundred thousand million billion hundreds and a half days weeks stars % $ often tenth
+am pm AM p.m. a.m. P.M p.mx \u017fix \u0130 \u00e9 \U0001f600 \u0665 \u0664.0
+4.0 4 4.00 4.50 4.5 2.0.1 1.2.0.0 3.10 1,200 1,200.0 60 12
+5:00 17:00 17:0 9:75 24:10 0:30 12:30 17:00:30 11:0-21:30 5:0 05:00
+"""
+FIGURE_WORDS = FIGURE_VOCABULARY.split()
+# Shapes too rare for the generator to reach by chance.
+FIGURE_CASES = [
+    "two thousand million",
+    "two thousand five million",
+    "one million two hundred thousand and six",
+    "one million and a half",
+    "ninety and a half",
+    "two and a halfpenny",
+    "four-and-a-half-star",
+    "0 am, 0:30 pm, 13 pm",
+    "ZERO AND TWO HUNDRED",
+]
+FIGURE_JOINERS = [" ", " ", " ", " ", "-", "  ", "\t", ", ", " and ", "\n", "\u00a0", "", ".", "_"]
+
+
+def generated_figures(rng: random.Random) -> list[dict[str, Any]]:
+    """How figures are read, and what the gate makes of rewritten ones."""
+    out = []
+    generated = [
+        "".join(
+            rng.choice(FIGURE_WORDS) + rng.choice(FIGURE_JOINERS) for _ in range(rng.randint(1, 8))
+        )
+        for _ in range(900)
+    ]
+    for i, text in enumerate(FIGURE_CASES + generated):
+        # Python counts code points and JavaScript UTF-16 units, so compare the
+        # text each figure covers and not its offsets.
+        found = [[f.value, text[f.start : f.end], f.spelled] for f in numbers.scan(text)]
+        output = {"figures": found, "stated": sorted(numbers.stated(text))}
+        out.append(
+            {"kind": "figures", "source": f"figures:{i}", "input": {"text": text}, "output": output}
+        )
+    same = [
+        ("30 days", "thirty days", "30.0 days"),
+        ("60 days", "sixty days", "60 weeks"),
+        ("2 days", "two days", "two people"),
+        ("5:00 pm", "17:00", "17:0"),
+        ("5 a.m.", "5:00 AM", "05:00"),
+        ("4.0 stars", "4 stars", "four stars"),
+        ("4.5 stars", "four and a half stars", "4.50 stars"),
+        ("2,500 seats", "two thousand five hundred seats", "2500 seats"),
+    ]
+    for i in range(300):
+        rows = [rng.choice(same) for _ in range(rng.randint(1, 3))]
+        texts = [
+            f"The hall on level {chr(65 + j)} lists {rng.choice(r)}." for j, r in enumerate(rows)
+        ]
+        said = " and ".join(
+            rng.choice(rng.choice([rows[0], *rows, rng.choice(same)])) for _ in "ab"
+        )
+        cites = "".join(f"[{rng.randint(1, len(texts))}]" for _ in range(rng.randint(1, 3)))
+        out.append(
+            verify_record(
+                f"figures:verify{i}",
+                f"The hall lists {said} {cites}.",
+                passages_from_texts(texts),
+                rng.choice(["", "", "", "Is it sixty days?", "Open at 5 pm?"]),
+                citation_style="numeric",
+            )
+        )
+    return out
+
+
 def stopword_lists() -> list[dict[str, Any]]:
     """Pin the function-word lists, so a typo in either port fails parity."""
     lists = {
@@ -642,6 +713,7 @@ def build() -> str:
     records += generated_multilingual(random.Random(SEED + 2))
     records += stopword_lists()
     records += generated_names(random.Random(SEED + 3))
+    records += generated_figures(random.Random(SEED + 4))
     seen: set[str] = set()
     lines = []
     for r in records:

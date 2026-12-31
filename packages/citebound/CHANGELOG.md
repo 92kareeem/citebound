@@ -29,6 +29,21 @@ All notable changes to `citebound`. The format follows
   every claim changed 54, mostly restaurants whose names start with "El" or
   "La", and was rejected. Both benchmarks are unchanged.
 
+- Figures are compared by value, not by how they are written. "thirty days"
+  and "30 days", "4 stars" and "4.0", "5:00 pm" and "17:00" now support each
+  other; `3.10` and `3.1` stay different, because versions do.
+- Figures spelled out in a claim are checked. "Sixty days" against a passage
+  that says 30 used to pass, because only digits were compared. Zero to three
+  in words are required only with a unit ("two days"): on their own they
+  mostly count things the passage names ("the two women").
+- Measured on RAGTruth's train split, by sentence and against its labels:
+  1,383 correct sentences are no longer stripped, at the cost of 334 marked
+  ones that are now kept, and 154 more are stripped, 79 of them marked. The
+  derived benchmark goes from 32 to 31 of 134 pairs. False refusals fall from
+  20 to 16, and two marked claims are no longer caught. One of them matches
+  its passage ("1 hour and 20 minutes" for "one hour and twenty minutes"); the
+  other had been stripped only for the 2 in "(passage 2)".
+
 ## [0.3.0] - 2026-12-26
 
 ### Changed

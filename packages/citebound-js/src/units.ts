@@ -12,8 +12,9 @@
  * deliberately small and closed; counting nouns ("100 seats") are left out.
  */
 
-import { codePointsBack, D, END } from "./py.js";
+import { scan } from "./numbers.js";
 import type { Passage } from "./passages.js";
+import { codePointsBack, END } from "./py.js";
 
 // canonical -> the spellings that mean it. Single letters that collide with
 // other conventions (m for million or metre, g for gram) are left out.
@@ -51,7 +52,6 @@ const CURRENCIES = new Set(["usd", "eur", "gbp", "inr", "jpy"]);
 const CURRENCY_SYMBOLS = new Set(["$", "€", "£", "₹"]);
 
 const SYMBOLS = "%$€£₹";
-const NUMBER = new RegExp(`[${D}][${D},]*(?:\\.[${D}]+)?`, "gu");
 // Only spaces and tabs are skipped, so a unit never binds across a line break.
 const NEXT = new RegExp(`[ \\t]*([A-Za-z]+|[${SYMBOLS}])`, "uy");
 const PREVIOUS = new RegExp(`([A-Za-z]+|[${SYMBOLS}])[ \\t]*${END}`, "u");
@@ -62,26 +62,18 @@ const BEHIND = 16;
 
 export type Bindings = ReadonlyMap<string, ReadonlySet<string>>;
 
-/** Match the numeric check: separators dropped, a trailing point ignored. */
-function normalise(number: string): string {
-  return number.replaceAll(",", "").replace(/\.+$/, "");
-}
-
 /** Every figure in `text`, mapped to the units it is quoted with. */
 export function figures(text: string): Map<string, Set<string>> {
   const bound = new Map<string, Set<string>>();
-  for (const match of text.matchAll(NUMBER)) {
-    const start = match.index;
-    const end = start + match[0].length;
+  for (const { value, start, end } of scan(text)) {
     // Both ends: "$1,720 per year" is a sum of money AND a rate per year.
     const units = [unitAfter(text, end), currencyBefore(text, start)].filter(
       (u): u is string => u !== null,
     );
     if (units.length) {
-      const key = normalise(match[0]);
-      const set = bound.get(key) ?? new Set<string>();
+      const set = bound.get(value) ?? new Set<string>();
       for (const u of units) set.add(u);
-      bound.set(key, set);
+      bound.set(value, set);
     }
   }
   return bound;

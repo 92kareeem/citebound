@@ -62,6 +62,7 @@ from .citations import (
     numeric_to_tags,
     tags_to_numeric,
 )
+from .numbers import Need, missing, needed, stated
 from .passages import Passage, _with_ids
 from .polarity import PolarityGuard, statement
 from .refusal import RefusalReason, is_refusal, refusal_text
@@ -82,7 +83,6 @@ MIN_LEXICAL_OVERLAP = 0.25
 # through. Require at least this many real words to count as a claim.
 MIN_WORDS_PER_SENTENCE = 2
 
-_NUMBER_RE = re.compile(r"\d[\d,]*\.?\d*")
 # Markdown list markers. Stripped before numbers are extracted, so "1. The
 # window is 30 days" is not read as a factual claim about the number one.
 _LIST_MARKER_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
@@ -218,14 +218,18 @@ class _Options:
     max_stripped_ratio: float = MAX_STRIPPED_RATIO
     min_lexical_overlap: float = MIN_LEXICAL_OVERLAP
     question_numbers: set[str] = field(default_factory=set)
+    # Each passage's content words and figures, read once per call to verify.
+    evidence: dict[str, tuple[set[str], set[str]]] = field(default_factory=dict)
+
+    def read(self, passage: Passage) -> tuple[set[str], set[str]]:
+        found = self.evidence.get(passage.id)
+        if found is None:
+            found = (_content_terms(passage.evidence), stated(passage.evidence))
+            self.evidence[passage.id] = found
+        return found
 
 
 # ------------------------------------------------------------------ helpers
-
-
-def _numbers_in(text: str) -> set[str]:
-    """Numeric tokens, comma separators removed so "1,200" matches "1200"."""
-    return {n.replace(",", "").rstrip(".") for n in _NUMBER_RE.findall(text)}
 
 
 def _content_terms(text: str) -> set[str]:
@@ -248,8 +252,8 @@ def _claim_terms(text: str) -> set[str]:
     return {w for w in found if w not in drop}
 
 
-def _overlap(claim_terms: set[str], passage: Passage) -> float:
-    terms = _content_terms(passage.evidence)
+def _overlap(claim_terms: set[str], passage: Passage, opt: _Options) -> float:
+    terms, _ = opt.read(passage)
     if not terms or not claim_terms:
         return 0.0
     return len(claim_terms & terms) / len(claim_terms)
@@ -347,7 +351,10 @@ def _sentences(text: str) -> list[str]:
 
 
 def _supported_by_group(
-    claim_terms: set[str], claim_numbers: set[str], passages: Sequence[Passage], opt: _Options
+    claim_terms: set[str],
+    claim_numbers: frozenset[Need],
+    passages: Sequence[Passage],
+    opt: _Options,
 ) -> bool:
     """Do the passages this claim cites, taken together, support it?
 
@@ -360,15 +367,19 @@ def _supported_by_group(
     evidence_terms: set[str] = set()
     evidence_numbers: set[str] = set()
     for p in passages:
-        evidence_terms |= _content_terms(p.evidence)
-        evidence_numbers |= _numbers_in(p.evidence)
+        terms, figures_stated = opt.read(p)
+        evidence_terms |= terms
+        evidence_numbers |= figures_stated
     if len(claim_terms & evidence_terms) / len(claim_terms) < opt.min_lexical_overlap:
         return False
-    return not (claim_numbers - evidence_numbers - opt.question_numbers)
+    return not missing(claim_numbers, evidence_numbers | opt.question_numbers)
 
 
 def _minimal_support(
-    claim_terms: set[str], claim_numbers: set[str], passages: Sequence[Passage], opt: _Options
+    claim_terms: set[str],
+    claim_numbers: frozenset[Need],
+    passages: Sequence[Passage],
+    opt: _Options,
 ) -> list[Passage] | None:
     """The smallest set of these passages that together support the claim.
 
@@ -381,30 +392,29 @@ def _minimal_support(
     """
     if not _supported_by_group(claim_terms, claim_numbers, passages, opt):
         return None
-    needed_numbers = claim_numbers - opt.question_numbers
-    evidence = {p.id: (_content_terms(p.evidence), _numbers_in(p.evidence)) for p in passages}
+    needed_numbers = missing(claim_numbers, opt.question_numbers)
+    evidence = {p.id: opt.read(p) for p in passages}
     chosen: list[Passage] = []
     covered_terms: set[str] = set()
-    covered_numbers: set[str] = set()
     remaining = list(passages)
     while not _supported_by_group(claim_terms, claim_numbers, chosen, opt):
         best = max(
             remaining,
             key=lambda p: (
-                len((needed_numbers - covered_numbers) & evidence[p.id][1]),
+                -len(missing(needed_numbers, evidence[p.id][1])),
                 len((claim_terms - covered_terms) & evidence[p.id][0]),
             ),
         )
         chosen.append(best)
         remaining.remove(best)
         covered_terms |= evidence[best.id][0] & claim_terms
-        covered_numbers |= evidence[best.id][1] & needed_numbers
+        needed_numbers = missing(needed_numbers, evidence[best.id][1])
     return chosen
 
 
 def _best_supporting(
     claim_terms: set[str],
-    claim_numbers: set[str],
+    claim_numbers: frozenset[Need],
     candidates: Sequence[Passage],
     opt: _Options,
     sentence: str,
@@ -418,7 +428,7 @@ def _best_supporting(
     supporting = [
         p for p in candidates if _supported_by_group(claim_terms, claim_numbers, [p], opt)
     ]
-    supporting.sort(key=lambda p: _overlap(claim_terms, p), reverse=True)  # stable: first wins
+    supporting.sort(key=lambda p: _overlap(claim_terms, p, opt), reverse=True)  # stable: first wins
     return next((p for p in supporting if _passes(sentence, [p], checks)), None)
 
 
@@ -479,7 +489,7 @@ def verify(
             raise ValueError(f"{name} must be a finite number between 0 and 1")
     passages = _with_ids(passages)
     ids = [p.id for p in passages]
-    opt = _Options(max_stripped_ratio, min_lexical_overlap, _numbers_in(question))
+    opt = _Options(max_stripped_ratio, min_lexical_overlap, stated(question))
 
     text = normalize_citations(answer)
     if citation_style == "numeric":
@@ -552,9 +562,9 @@ def verify(
             total += 1
             plain = _LIST_MARKER_RE.sub("", sentence)
             terms = _claim_terms(sentence)
-            numbers = _numbers_in(plain)
             polarity = statement(plain)
             quoted = figures(plain)
+            numbers = needed(plain, quoted)
             eligible = [
                 p
                 for p in cited
@@ -581,10 +591,9 @@ def verify(
                 found = _best_supporting(terms, numbers, eligible, opt, sentence, checks)
                 if found is None:
                     stripped += 1
-                    missing = tuple(sorted(numbers - opt.question_numbers - _all_numbers(cited)))
-                    claims.append(
-                        Claim(sentence, ClaimStatus.STRIPPED, tuple(tag_ids), (), missing)
-                    )
+                    known = opt.question_numbers | _all_numbers(cited, opt)
+                    absent = tuple(sorted({n.value for n in missing(numbers, known)}))
+                    claims.append(Claim(sentence, ClaimStatus.STRIPPED, tuple(tag_ids), (), absent))
                     continue
                 support = [found]
                 status = ClaimStatus.REPAIRED
@@ -624,10 +633,10 @@ def verify(
     )
 
 
-def _all_numbers(passages: Sequence[Passage]) -> set[str]:
+def _all_numbers(passages: Sequence[Passage], opt: _Options) -> set[str]:
     out: set[str] = set()
     for p in passages:
-        out |= _numbers_in(p.evidence)
+        out |= opt.read(p)[1]
     return out
 
 

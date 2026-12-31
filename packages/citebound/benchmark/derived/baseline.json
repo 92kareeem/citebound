@@ -1,12 +1,12 @@
 {
   "rt-evident-baseless": {
-    "false_accept": 23,
-    "false_refuse": 4,
-    "pairs_ok": 16
+    "false_accept": 24,
+    "false_refuse": 3,
+    "pairs_ok": 15
   },
   "rt-evident-conflict": {
-    "false_accept": 30,
-    "false_refuse": 8,
+    "false_accept": 31,
+    "false_refuse": 6,
     "pairs_ok": 7
   },
   "rt-subtle-baseless": {
@@ -16,7 +16,7 @@
   },
   "rt-subtle-conflict": {
     "false_accept": 13,
-    "false_refuse": 3,
+    "false_refuse": 2,
     "pairs_ok": 1
   }
 }

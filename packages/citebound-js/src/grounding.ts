@@ -26,6 +26,7 @@ import {
   numericToTags,
   tagsToNumeric,
 } from "./citations.js";
+import { missing, type Need, needed, stated } from "./numbers.js";
 import { type Passage, type PassageInit, withIds } from "./passages.js";
 import { PolarityGuard, statement } from "./polarity.js";
 import {
@@ -33,7 +34,6 @@ import {
   compareCodePoints,
   D,
   END,
-  findAll,
   ignoreCase,
   rstrip,
   S,
@@ -52,7 +52,6 @@ export const MIN_LEXICAL_OVERLAP = 0.25;
 /** A sentence needs at least this many real words to count as a claim. */
 export const MIN_WORDS_PER_SENTENCE = 2;
 
-const NUMBER_RE = new RegExp(`[${D}][${D},]*\\.?[${D}]*`, "gu");
 // Markdown list markers, stripped before numbers are extracted, so "1. The
 // window is 30 days" is not read as a claim about the number one.
 const LIST_MARKER_RE = new RegExp(`^[${S}]*(?:[-*+]|[${D}]+[.)])[${S}]+`, "u");
@@ -241,14 +240,25 @@ interface Options {
   maxStrippedRatio: number;
   minLexicalOverlap: number;
   questionNumbers: Set<string>;
+  /** A passage's content words and figures, read once per call to verify. */
+  read(passage: Passage): Evidence;
+}
+
+type Evidence = readonly [terms: ReadonlySet<string>, numbers: ReadonlySet<string>];
+
+function evidenceReader(): (passage: Passage) => Evidence {
+  const seen = new Map<string, Evidence>();
+  return (passage) => {
+    let found = seen.get(passage.id);
+    if (found === undefined) {
+      found = [contentTerms(passage.evidence), stated(passage.evidence)];
+      seen.set(passage.id, found);
+    }
+    return found;
+  };
 }
 
 // ------------------------------------------------------------------- helpers
-
-function numbersIn(text: string): Set<string> {
-  // Comma separators removed so "1,200" matches "1200".
-  return new Set(findAll(NUMBER_RE, text).map((n) => n.replaceAll(",", "").replace(/\.+$/, "")));
-}
 
 function contentTerms(text: string): Set<string> {
   const out = new Set<string>();
@@ -282,12 +292,12 @@ function intersectionSize(a: ReadonlySet<string>, b: ReadonlySet<string>): numbe
   return n;
 }
 
-function minus(a: ReadonlySet<string>, ...others: ReadonlySet<string>[]): Set<string> {
-  return new Set([...a].filter((x) => !others.some((o) => o.has(x))));
+function minus(a: ReadonlySet<string>, b: ReadonlySet<string>): Set<string> {
+  return new Set([...a].filter((x) => !b.has(x)));
 }
 
-function overlap(claimTerms: ReadonlySet<string>, passage: Passage): number {
-  const terms = contentTerms(passage.evidence);
+function overlap(claimTerms: ReadonlySet<string>, passage: Passage, opt: Options): number {
+  const [terms] = opt.read(passage);
   if (!terms.size || !claimTerms.size) return 0;
   return intersectionSize(claimTerms, terms) / claimTerms.size;
 }
@@ -352,7 +362,7 @@ function sentences(prose: string): string[] {
 /** Do the passages this claim cites, taken together, support it? */
 function supportedByGroup(
   claimTerms: ReadonlySet<string>,
-  claimNumbers: ReadonlySet<string>,
+  claimNumbers: readonly Need[],
   passages: readonly Passage[],
   opt: Options,
 ): boolean {
@@ -360,13 +370,14 @@ function supportedByGroup(
   const evidenceTerms = new Set<string>();
   const evidenceNumbers = new Set<string>();
   for (const p of passages) {
-    for (const t of contentTerms(p.evidence)) evidenceTerms.add(t);
-    for (const n of numbersIn(p.evidence)) evidenceNumbers.add(n);
+    const [terms, numbers] = opt.read(p);
+    for (const t of terms) evidenceTerms.add(t);
+    for (const n of numbers) evidenceNumbers.add(n);
   }
   if (intersectionSize(claimTerms, evidenceTerms) / claimTerms.size < opt.minLexicalOverlap) {
     return false;
   }
-  return minus(claimNumbers, evidenceNumbers, opt.questionNumbers).size === 0;
+  return missing(claimNumbers, evidenceNumbers, opt.questionNumbers).length === 0;
 }
 
 /** The first element with the largest key, as Python's `max()` returns. */
@@ -387,32 +398,28 @@ function maxBy<T>(items: readonly T[], key: (item: T) => readonly number[]): T {
 /** The smallest set of these passages that together support the claim (greedy). */
 function minimalSupport(
   claimTerms: ReadonlySet<string>,
-  claimNumbers: ReadonlySet<string>,
+  claimNumbers: readonly Need[],
   passages: readonly Passage[],
   opt: Options,
 ): Passage[] | null {
   if (!supportedByGroup(claimTerms, claimNumbers, passages, opt)) return null;
-  const neededNumbers = minus(claimNumbers, opt.questionNumbers);
-  const evidence = new Map(
-    passages.map((p) => [p.id, [contentTerms(p.evidence), numbersIn(p.evidence)] as const]),
-  );
+  let neededNumbers = missing(claimNumbers, opt.questionNumbers);
   const chosen: Passage[] = [];
   const coveredTerms = new Set<string>();
-  const coveredNumbers = new Set<string>();
   const remaining = [...passages];
   while (!supportedByGroup(claimTerms, claimNumbers, chosen, opt)) {
     const best = maxBy(remaining, (p) => {
-      const [terms, numbers] = evidence.get(p.id)!;
+      const [terms, numbers] = opt.read(p);
       return [
-        intersectionSize(minus(neededNumbers, coveredNumbers), numbers),
+        -missing(neededNumbers, numbers).length,
         intersectionSize(minus(claimTerms, coveredTerms), terms),
       ];
     });
     chosen.push(best);
     remaining.splice(remaining.indexOf(best), 1);
-    const [terms, numbers] = evidence.get(best.id)!;
+    const [terms, numbers] = opt.read(best);
     for (const t of terms) if (claimTerms.has(t)) coveredTerms.add(t);
-    for (const n of numbers) if (neededNumbers.has(n)) coveredNumbers.add(n);
+    neededNumbers = missing(neededNumbers, numbers);
   }
   return chosen;
 }
@@ -420,7 +427,7 @@ function minimalSupport(
 /** The retrieved passage that best supports this claim, or null. */
 function bestSupporting(
   claimTerms: ReadonlySet<string>,
-  claimNumbers: ReadonlySet<string>,
+  claimNumbers: readonly Need[],
   candidates: readonly Passage[],
   opt: Options,
   sentence: string,
@@ -431,7 +438,7 @@ function bestSupporting(
   );
   // Highest overlap first; the sort is stable, so the earlier passage wins a tie.
   const ranked = supporting
-    .map((p) => [overlap(claimTerms, p), p] as const)
+    .map((p) => [overlap(claimTerms, p, opt), p] as const)
     .sort((a, b) => b[0] - a[0]);
   return ranked.find(([, p]) => passes(sentence, [p], checks))?.[1] ?? null;
 }
@@ -451,12 +458,6 @@ function passes(
     if (!result) return false;
   }
   return true;
-}
-
-function allNumbers(passages: readonly Passage[]): Set<string> {
-  const out = new Set<string>();
-  for (const p of passages) for (const n of numbersIn(p.evidence)) out.add(n);
-  return out;
 }
 
 function failed(claims: readonly Claim[], ratio: number): Verdict {
@@ -506,7 +507,8 @@ export function verify(
       "min_lexical_overlap",
       options.minLexicalOverlap === undefined ? MIN_LEXICAL_OVERLAP : options.minLexicalOverlap,
     ),
-    questionNumbers: numbersIn(question),
+    questionNumbers: stated(question),
+    read: evidenceReader(),
   };
   const checks = options.checks ?? [];
   const retrieved = withIds(passages);
@@ -573,9 +575,9 @@ export function verify(
       total += 1;
       const plain = sentence.replace(LIST_MARKER_RE, "");
       const terms = claimTerms(sentence);
-      const numbers = numbersIn(plain);
       const polarity = statement(plain);
       const quoted = figures(plain);
+      const numbers = needed(plain, quoted);
       const allowed = (p: Passage) => polarityGuard.allows(polarity, p) && unitGuard.allows(quoted, p);
       const eligible = cited.filter(allowed);
       let support = minimalSupport(terms, numbers, eligible, opt);
@@ -599,10 +601,9 @@ export function verify(
         );
         if (best === null) {
           stripped += 1;
-          const missing = [...minus(numbers, opt.questionNumbers, allNumbers(cited))].sort(
-            compareCodePoints,
-          );
-          claims.push(claim(sentence, ClaimStatus.STRIPPED, tagIds, [], missing));
+          const unmet = missing(numbers, opt.questionNumbers, ...cited.map((p) => opt.read(p)[1]));
+          const absent = [...new Set(unmet.map((n) => n.value))].sort(compareCodePoints);
+          claims.push(claim(sentence, ClaimStatus.STRIPPED, tagIds, [], absent));
           continue;
         }
         support = [best];

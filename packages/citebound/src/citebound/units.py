@@ -22,6 +22,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 
+from .numbers import scan
 from .passages import Passage
 
 # canonical -> the spellings that mean it. Single letters that collide with
@@ -61,7 +62,6 @@ _CURRENCIES = frozenset({"usd", "eur", "gbp", "inr", "jpy"})
 _CURRENCY_SYMBOLS = frozenset("$€£₹")
 
 _SYMBOLS = "%$€£₹"
-_NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 # Only spaces and tabs are skipped, so a unit never binds across a line break,
 # and anything that is not a word or a unit symbol ends the search.
 _NEXT = re.compile(rf"[ \t]*([A-Za-z]+|[{_SYMBOLS}])")
@@ -75,11 +75,6 @@ _BEHIND = 16
 Bindings = Mapping[str, frozenset[str]]
 
 
-def _normalise(number: str) -> str:
-    """Match the numeric check: separators dropped, a trailing point ignored."""
-    return number.replace(",", "").rstrip(".")
-
-
 def figures(text: str) -> dict[str, frozenset[str]]:
     """Every figure in ``text``, mapped to the units it is quoted with.
 
@@ -87,20 +82,20 @@ def figures(text: str) -> dict[str, frozenset[str]]:
     follows the number of figures rather than the length of the passage.
     """
     bound: dict[str, set[str]] = {}
-    for match in _NUMBER.finditer(text):
+    for figure in scan(text):
         # Both ends, not the first that matches: "$1,720 per year" is a sum of
         # money AND a rate per year. Recording only one of them makes the same
         # quantity disagree with itself when the evidence words it differently.
         units = {
             unit
             for unit in (
-                _unit_after(text, match.end()),
-                _currency_before(text, match.start()),
+                _unit_after(text, figure.end),
+                _currency_before(text, figure.start),
             )
             if unit is not None
         }
         if units:
-            bound.setdefault(_normalise(match.group()), set()).update(units)
+            bound.setdefault(figure.value, set()).update(units)
     return {number: frozenset(units) for number, units in bound.items()}
 
 

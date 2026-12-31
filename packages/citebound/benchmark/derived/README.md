@@ -28,16 +28,16 @@ Source checkout, with the polarity, unit and evidence-commentary guards.
 
 | Metric | Value |
 |---|---|
-| Pair accuracy | **24%** (32 of 134) |
-| Hallucinated sentences caught | 39 of 134 (29%) |
-| Clean sentences wrongly dropped | 20 of 134 (15%) |
+| Pair accuracy | **23%** (31 of 134) |
+| Hallucinated sentences caught | 37 of 134 (28%) |
+| Clean sentences wrongly dropped | 16 of 134 (12%) |
 
 | Class | Pairs | Right | Caught | Wrongly dropped |
 |---|---:|---:|---:|---:|
-| `rt-evident-conflict` | 40 | 7 | 10 / 40 | 8 / 40 |
-| `rt-evident-baseless` | 40 | 16 | 17 / 40 | 4 / 40 |
+| `rt-evident-conflict` | 40 | 7 | 9 / 40 | 6 / 40 |
+| `rt-evident-baseless` | 40 | 15 | 16 / 40 | 3 / 40 |
 | `rt-subtle-baseless` | 40 | 8 | 11 / 40 | 5 / 40 |
-| `rt-subtle-conflict` | 14 | 1 | 1 / 14 | 3 / 14 |
+| `rt-subtle-conflict` | 14 | 1 | 1 / 14 | 2 / 14 |
 
 This is much harder than the hand-written set, and the gap is the honest one.
 Hand-written cases mutate one operator or one unit, which string logic can see.
