@@ -101,7 +101,8 @@ last node before the user. The relevant decision record is
 **Unreleased source checkout:** an additional English polarity guard rejects
 explicit negation, modality, comparison and time-order changes, and partial-to-
 universal quantifier changes when normalized content anchors match an evidence
-sentence. The guard also applies to replacement citations. It does not infer
+sentence, that is, when the claim repeats it almost word for word. In real
+answers that is rare. The guard also applies to replacement citations. It does not infer
 operator scope in arbitrary paraphrases, resolve conflicting sources, or verify
 entity/amount relationships. Universal-to-partial weakening remains allowed.
 
@@ -331,13 +332,18 @@ Both numbers come from pair accuracy, which is deliberately hard to game: you
 score only when the wrong claim is rejected *and* its near-identical right
 twin is kept. Refusing everything scores zero. Accepting everything scores zero.
 
-Where it is strong: fabricated figures, citation repair, number formatting,
-negation, modality, reversed comparisons and time order, and a figure quoted
-with the wrong unit all score full or near-full marks. Where it is weak:
-paraphrase below the lexical overlap floor, and information simply absent from
+Where it is strong: fabricated figures, a figure quoted with the wrong unit,
+citation repair and number formatting. Where it is weak: a flipped negation,
+modality or comparison, which it sees only when the claim repeats the passage
+almost word for word; a real name or figure used in the wrong place;
+paraphrase below the lexical overlap floor; and information simply absent from
 the passages phrased in the source's own vocabulary. That is the gap an
 optional semantic tier is for, and it is why this gate is a floor under a
 judge rather than a replacement for one.
+
+On 827 real answers with one known error added, it catches 96% of invented
+figures and 90% of swapped units, and almost no flipped negations or misplaced
+names. [Results next to five trained detectors](https://github.com/92kareeem/citebound/tree/main/packages/citebound/benchmark/edits).
 
 Run both yourself, and score your own tool on identical inputs — `cases.jsonl`
 is plain JSONL for exactly that:

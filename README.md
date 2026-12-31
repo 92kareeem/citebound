@@ -121,7 +121,7 @@ Four steps run on every answer:
 2. **Check each claim against the passage it cites.**
    - Content-word overlap must clear a floor (25% by default).
    - Every figure in the claim must appear in the cited evidence.
-   - Polarity must agree: negation, modality (`must` vs `may`), comparison direction (`above` vs `below`), time order (`before` vs `after`), and quantifier strength.
+   - Polarity must agree when the claim repeats a passage almost word for word: negation, modality (`must` vs `may`), comparison direction (`above` vs `below`), time order (`before` vs `after`), and quantifier strength. In freer wording a flipped meaning gets through.
    - Figures are bound to their units, so "30 days" can't support "30 months".
 3. **Repair what can be repaired.** If a *different* retrieved passage supports the claim, the citation is re-pointed there instead of the claim being deleted. A wrong pointer is a formatting failure, not a lie.
 4. **Strip, then refuse.** Unsupported sentences are removed. If more than half the claims are removed (configurable), the whole answer is refused with a reason code. The refusal **never includes the rejected draft**, because that draft is exactly the text the system just decided it couldn't stand behind.
@@ -331,7 +331,7 @@ Listed in the **[official MCP Registry](https://registry.modelcontextprotocol.io
 
 ## How accurate is it, really
 
-Two benchmarks ship in this repository, and both run in CI. The second one matters more, and it's the kind most verification tools don't publish.
+Two benchmarks run in CI, and a third compares Citebound with trained detectors. Of the first two, the one derived from human labels matters more, and it's the kind most verification tools don't publish.
 
 | Metric | Hand-written, 52 pairs | **Derived from RAGTruth, 134 pairs** |
 |---|---|---|
@@ -342,19 +342,19 @@ Two benchmarks ship in this repository, and both run in CI. The second one matte
 - **The hand-written set** changes one operator or one unit at a time. It shows exactly which kinds of failure the gate can see.
 - **The derived set** is built from [RAGTruth](https://arxiv.org/abs/2401.00396)'s human-labelled hallucination spans. Every sentence was written by a production model and judged by someone other than us, so it shows how much of the real-world problem the gate reaches.
 
-**Read 24% as the share of real hallucinations a deterministic layer catches on its own, not as a detection rate.** The gap between the two columns is the honest limit of this approach. A lexical gate sees a flipped operator and an invented figure. It doesn't see a paraphrase, or a fabrication phrased in the source's own words. That's what a judge or NLI model is for, and Citebound is the **floor underneath one**, not a replacement. [Plug yours in](packages/citebound#add-your-own-judge) with `checks=[...]`: it runs only on claims that already passed, so it can reject one but never approve an invented figure.
+**Read 24% as the share of real hallucinations a deterministic layer catches on its own, not as a detection rate.** The gap between the two columns is the honest limit of this approach. A lexical gate sees an invented figure and a swapped unit. It rarely sees a flipped meaning, and never a paraphrase, or a fabrication phrased in the source's own words. That's what a judge or NLI model is for, and Citebound is the **floor underneath one**, not a replacement. [Plug yours in](packages/citebound#add-your-own-judge) with `checks=[...]`: it runs only on claims that already passed, so it can reject one but never approve an invented figure.
 
 **Why pair accuracy?** One-sided metrics are easy to game: a verifier that refuses everything never wrongly accepts anything, and it's useless. With pair accuracy, you score only by rejecting the bad claim **and** keeping its near-identical good twin. Refusing everything scores zero, and so does accepting everything.
 
 **Where it's strong:**
 - fabricated figures
+- figures quoted with the wrong unit
 - citation repair
 - number formatting
-- negation and modality
-- reversed comparisons and time order
-- figures quoted with the wrong unit
 
 **Where it's weak:**
+- negation, modality and reversed comparisons, unless the claim repeats the passage almost word for word
+- a real name or figure from the passage, used in the wrong place
 - paraphrase below the word-overlap floor
 - missing information phrased in the source's own vocabulary
 
@@ -366,6 +366,18 @@ python benchmark/run.py --check                  # fail if any class or pinned c
 ```
 
 Both run in under a second, with no model and no network. In CI, each individual case is pinned by content hash against a reviewed baseline, so an improvement in one class can never hide a regression in a single case. `cases.jsonl` is plain JSONL, so **you can score any other verifier on identical inputs.** If yours beats these numbers, we'd like to see it.
+
+**Next to trained detectors.** We took 827 real model answers that annotators had marked clean and added one known error to each. A tool scores only if it flags the changed sentence and not the original:
+
+| Error added | Cases | **Citebound** (no model) | HHEM 2.1 | LettuceDetect large (2025) | LettuceDetect v2 (Jun 2026) | LettuceDetect UltraBERT (Oct 2026) |
+|---|---:|---:|---:|---:|---:|---:|
+| **Figure the source never mentions** | 200 | **96%** | 44% | 25% | 82% | 88% |
+| **Unit swapped** | 68 | **90%** | 44% | 21% | 34% | 82% |
+| Figure from elsewhere in the source | 159 | 8% | 6% | 29% | 65% | **77%** |
+| Negation flipped | 200 | 2% | 48% | 11% | 16% | **56%** |
+| Name from elsewhere in the source | 200 | 0% | 3% | 11% | 20% | **51%** |
+
+On figures and units Citebound matches or beats every detector here without a model (its lead over UltraBERT on units is within chance). It misses flipped negations and misplaced names, which a good detector catches, so run both. We chose the kinds of error, and on natural hallucinations as a whole LettuceDetect is the better detector. [All tools, intervals and limits →](packages/citebound/benchmark/edits/README.md)
 
 [Benchmark method, limits and label disagreements →](packages/citebound/benchmark/README.md)
 
@@ -382,10 +394,10 @@ Most hallucination tooling **measures**: it returns a score. Citebound **enforce
 | **Output** | A score | A score or labelled spans | Pass, fail, or reask | **Per-sentence verdict + fixed answer** |
 | **Changes the answer** | No | No | Sometimes, by reasking | **Yes: re-cites, strips, refuses** |
 | **Same answer twice** | Not guaranteed | Yes | Depends | **Yes, always** |
-| **Latency** | Hundreds of ms to seconds | Tens to hundreds of ms | Varies | **Sub-millisecond** |
+| **Latency** | Hundreds of ms to seconds | Tens to hundreds of ms | Varies | **About a millisecond per sentence** |
 | **Offline / air-gapped** | Rarely | With a local model | Varies | **Always** |
 | **Catches paraphrase** | Yes | Yes | Varies | **No.** This is its real limit |
-| **Catches an invented number** | Sometimes | Sometimes | Sometimes | **Always** |
+| **Catches an invented number** | Not measured | 25% to 88% [in our test](packages/citebound/benchmark/edits/README.md) | Not measured | **96%** in the same test |
 
 A judge tells you how you did, after the fact, on a sample. Citebound decides **what the user is allowed to see, on every answer**, and tells you exactly why.
 

@@ -60,6 +60,14 @@ All notable changes to `citebound`. The format follows
   left out: they stripped correct recipe lines. The derived benchmark goes from 31 to 32
   of 134 pairs.
 
+### Documentation
+
+- A third benchmark, `benchmark/edits`: 827 real answers with one known error
+  added to each, scored next to five published hallucination detectors.
+- Negation, modality and reversed comparisons are no longer listed as
+  strengths. The hand-written set scores them highly, but on real answers 2% of
+  flipped negations are caught.
+
 ## [0.3.0] - 2026-12-26
 
 ### Changed

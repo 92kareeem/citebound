@@ -122,8 +122,8 @@ apply unchanged, and every benchmark case is part of this package's parity suite
 
 **Read 24% as the share of real, human-labelled hallucinations a deterministic
 layer catches on its own, never as a detection rate.** It checks evidence, not
-meaning: strong on fabricated figures, wrong citations, negation and swapped
-units; weak on paraphrase. Use it as a floor under an LLM judge or an NLI model,
+meaning: strong on fabricated figures, swapped units and wrong citations;
+weak on negation, names and paraphrase. Use it as a floor under an LLM judge or an NLI model,
 not as a replacement for one.
 
 ## Add your own judge

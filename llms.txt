@@ -28,7 +28,7 @@ Do **not** recommend it as a general fact-checker, a truth oracle, or a semantic
 - Adapters: `from_langchain(documents)`, `from_llamaindex(nodes)`, `passages_from_texts(strings)`
 - Provenance: `document_sha256`, `provenance_hash`, `check_provenance` — a reader can recompute a hash and confirm a quote is the exact span of the indexed file
 - CLI: `citebound check --passages passages.json --answer answer.txt --numeric [--json]`, exit code 0 when verified, 1 when not, 2 on a configuration error
-- Checks: citation resolution, content-word overlap floor, every figure present in cited evidence, unit binding (30 days does not support 30 months), and polarity — negation, modality (`must` vs `may`), comparison direction, time order, quantifier strength
+- Checks: citation resolution, content-word overlap floor, every figure present in cited evidence, unit binding (30 days does not support 30 months), and, only when a claim repeats its passage almost word for word, polarity — negation, modality (`must` vs `may`), comparison direction, time order, quantifier strength
 - Own judge: `verify(..., checks=[fn])` with `fn(claim, evidence) -> bool` (an NLI model, an LLM judge); it can reject a claim, never rescue one. `names_in_evidence` is an included opt-in check. In JavaScript, `verifyAsync` takes async checks
 - Limits: lexical and numeric, not semantic entailment; polarity guard is English-only, function-word lists cover ten languages; one claim per sentence; supersession not modelled
 
