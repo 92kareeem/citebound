@@ -9,7 +9,7 @@ answer that is mostly unsupported is **refused** with a reason code. No model ca
 no API key, no network, zero dependencies, and the same verdict on every run.
 
 This is the TypeScript port of the [Python library](https://github.com/92kareeem/citebound/tree/main/packages/citebound).
-**Its verdicts are identical**: CI replays more than 2,400 recorded Python verdicts
+**Its verdicts are identical**: CI replays more than 5,500 recorded Python verdicts
 (every benchmark case, every input from the Python test suite, and generated
 cases aimed at Unicode digits, whitespace and case) and fails on any difference.
 

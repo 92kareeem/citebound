@@ -98,12 +98,11 @@ last node before the user. The relevant decision record is
 
 ## What it checks, per sentence
 
-**Unreleased source checkout:** an additional English polarity guard rejects
-explicit negation, modality, comparison and time-order changes, and partial-to-
-universal quantifier changes when normalized content anchors match an evidence
-sentence, that is, when the claim repeats it almost word for word. In real
-answers that is rare. The guard also applies to replacement citations. It does not infer
-operator scope in arbitrary paraphrases, resolve conflicting sources, or verify
+An English polarity guard also rejects explicit negation, modality, comparison
+and time-order changes, and partial-to-universal quantifier changes, but only
+when the claim repeats an evidence sentence almost word for word. In real
+answers that is rare. The guard also applies to replacement citations. It does
+not infer operator scope in arbitrary paraphrases, resolve conflicting sources, or verify
 entity/amount relationships. Universal-to-partial weakening remains allowed.
 
 | Check | Outcome |
@@ -118,7 +117,7 @@ stripped, `ok` is `False`, `answer` is empty and `refusal` is
 closed. The model's own refusal token (`INSUFFICIENT_CONTEXT`) passes through
 as `is_refusal=True` with reason `INSUFFICIENT_EVIDENCE`.
 
-**Unreleased:** an answer with no surviving claims also refuses at
+An answer with no surviving claims also refuses at
 `max_stripped_ratio=1`; raising the limit permits a smaller supported subset,
 never an empty successful answer. Both thresholds must be finite numbers in
 `[0, 1]`, and `citation_style` must be `"tag"` or `"numeric"`. Invalid options

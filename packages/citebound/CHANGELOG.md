@@ -4,7 +4,7 @@ All notable changes to `citebound`. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.0] - 2026-12-31
 
 ### Added
 
@@ -14,61 +14,6 @@ All notable changes to `citebound`. The format follows
 - `names_in_evidence`, an opt-in check for names the evidence never mentions,
   and `unseen_names`, which lists them. Without `checks`, no verdict changed
   over all 17,790 RAGTruth responses.
-
-### Changed
-
-- Other languages' function words no longer count as overlap. "Nuestra oficina
-  en Bogotá está cerrada los lunes" used to pass against a Spanish refund
-  policy on "en" and "los" alone. Lists for Spanish, Portuguese, French,
-  German, Italian, Dutch, Russian, Hindi and Arabic apply to a claim that has
-  more of those words than English ones, so an English claim quoting a
-  foreign name or phrase ("C'est Cheese", "pico de gallo") is unaffected.
-- Over all 17,790 RAGTruth responses one verdict changed: "Al Sharpton.",
-  supported only by an unrelated "Al" in the evidence and labelled a
-  hallucination, is now stripped. A first version that applied the lists to
-  every claim changed 54, mostly restaurants whose names start with "El" or
-  "La", and was rejected. Both benchmarks are unchanged.
-
-- Figures are compared by value, not by how they are written. "thirty days"
-  and "30 days", "4 stars" and "4.0", "5:00 pm" and "17:00" now support each
-  other; `3.10` and `3.1` stay different, because versions do.
-- Figures spelled out in a claim are checked. "Sixty days" against a passage
-  that says 30 used to pass, because only digits were compared. Zero to three
-  in words are required only with a unit ("two days"): on their own they
-  mostly count things the passage names ("the two women").
-- Measured on RAGTruth's train split, by sentence and against its labels:
-  1,383 correct sentences are no longer stripped, at the cost of 334 marked
-  ones that are now kept, and 154 more are stripped, 79 of them marked. The
-  derived benchmark goes from 32 to 31 of 134 pairs. False refusals fall from
-  20 to 16, and two marked claims are no longer caught. One of them matches
-  its passage ("1 hour and 20 minutes" for "one hour and twenty minutes"); the
-  other had been stripped only for the 2 in "(passage 2)".
-
-- Chat pleasantries ("Sure, I can help you with that!", "I hope this helps!",
-  "Let me know if you have any further questions.") are dropped like lead-ins
-  instead of being stripped as unsupported claims. The whole sentence must
-  match a fixed wording, so none can carry a claim. Over all 17,790 RAGTruth
-  responses no other sentence changed, and 67 clean answers are no longer
-  flagged.
-
-- The unit check knows feet, inches, yards, metres, centimetres, millimetres,
-  ounces, litres, millilitres and gallons, reads hyphenated units ("a
-  19-year-old"), and lets "pounds" stand for money or mass but not for another
-  unit. On clean RAGTruth train answers with one unit swapped, 388 of 428 are
-  caught, up from 351. On that split's real answers, 16 more sentences are
-  stripped, 10 of them marked by annotators. Cups and spoons were tried and
-  left out: they stripped correct recipe lines. The derived benchmark goes from 31 to 32
-  of 134 pairs.
-
-### Documentation
-
-- A third benchmark, `benchmark/edits`: 827 real answers with one known error
-  added to each, scored next to five published hallucination detectors.
-- Negation, modality and reversed comparisons are no longer listed as
-  strengths. The hand-written set scores them highly, but on real answers 2% of
-  flipped negations are caught.
-
-## [0.3.0] - 2026-12-26
 
 ### Changed
 
@@ -86,12 +31,58 @@ All notable changes to `citebound`. The format follows
 - Hand-written benchmark: pair accuracy 31 -> 33 of 52, false refusals
   5 -> 3 of 53, false accepts unchanged at 17 of 51 (the multilingual class
   goes from 3/5 to 5/5). RAGTruth-derived benchmark unchanged.
+- Other languages' function words no longer count as overlap. "Nuestra oficina
+  en Bogotá está cerrada los lunes" used to pass against a Spanish refund
+  policy on "en" and "los" alone. Lists for Spanish, Portuguese, French,
+  German, Italian, Dutch, Russian, Hindi and Arabic apply to a claim that has
+  more of those words than English ones, so an English claim quoting a
+  foreign name or phrase ("C'est Cheese", "pico de gallo") is unaffected.
+- Over all 17,790 RAGTruth responses one verdict changed: "Al Sharpton.",
+  supported only by an unrelated "Al" in the evidence and labelled a
+  hallucination, is now stripped. A first version that applied the lists to
+  every claim changed 54, mostly restaurants whose names start with "El" or
+  "La", and was rejected. Both benchmarks are unchanged.
+- Figures are compared by value, not by how they are written. "thirty days"
+  and "30 days", "4 stars" and "4.0", "5:00 pm" and "17:00" now support each
+  other; `3.10` and `3.1` stay different, because versions do.
+- Figures spelled out in a claim are checked. "Sixty days" against a passage
+  that says 30 used to pass, because only digits were compared. Zero to three
+  in words are required only with a unit ("two days"): on their own they
+  mostly count things the passage names ("the two women").
+- Measured on RAGTruth's train split, by sentence and against its labels:
+  1,383 correct sentences are no longer stripped, at the cost of 334 marked
+  ones that are now kept, and 154 more are stripped, 79 of them marked. The
+  derived benchmark goes from 32 to 31 of 134 pairs. False refusals fall from
+  20 to 16, and two marked claims are no longer caught. One of them matches
+  its passage ("1 hour and 20 minutes" for "one hour and twenty minutes"); the
+  other had been stripped only for the 2 in "(passage 2)".
+- Chat pleasantries ("Sure, I can help you with that!", "I hope this helps!",
+  "Let me know if you have any further questions.") are dropped like lead-ins
+  instead of being stripped as unsupported claims. The whole sentence must
+  match a fixed wording, so none can carry a claim. Over all 17,790 RAGTruth
+  responses no other sentence changed, and 67 clean answers are no longer
+  flagged.
+- The unit check knows feet, inches, yards, metres, centimetres, millimetres,
+  ounces, litres, millilitres and gallons, reads hyphenated units ("a
+  19-year-old"), and lets "pounds" stand for money or mass but not for another
+  unit. On clean RAGTruth train answers with one unit swapped, 388 of 428 are
+  caught, up from 351. On that split's real answers, 16 more sentences are
+  stripped, 10 of them marked by annotators. Cups and spoons were tried and
+  left out: they stripped correct recipe lines. The derived benchmark goes from 31
+  to 32 of 134 pairs.
+
+### Documentation
+
+- A third benchmark, `benchmark/edits`: 827 real answers with one known error
+  added to each, scored next to five published hallucination detectors.
+- Negation, modality and reversed comparisons are no longer listed as
+  strengths. The hand-written set scores them highly, but on real answers 2% of
+  flipped negations are caught.
 
 ### Known limits
 
-- The polarity guard and the stop-word list are still English-only, so in
-  other languages function words count as overlap. A test marks the case
-  as an expected failure so that it flips when this is fixed.
+- The polarity guard is English-only, and sees a flipped meaning only when a
+  claim repeats its passage almost word for word.
 
 ## [0.2.1] - 2026-11-22
 

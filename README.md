@@ -97,7 +97,7 @@ v.safe_text()         # the verified answer, or refusal prose if v.ok is False
 
 Most RAG prompts need **no changes**, because Citebound reads the `[1]`, `[2]` citations they already emit. Tag-style citations (`[chunk:a1b2]`) work too.
 
-**JavaScript or TypeScript?** The same gate is in [`packages/citebound-js`](packages/citebound-js): zero dependencies, Node 18+, browsers and edge runtimes, with adapters for LangChain.js and LlamaIndex.TS and an example for the Vercel AI SDK. Its verdicts are byte-identical to the Python library's, checked in CI against more than 2,400 recorded Python verdicts.
+**JavaScript or TypeScript?** The same gate is in [`packages/citebound-js`](packages/citebound-js): zero dependencies, Node 18+, browsers and edge runtimes, with adapters for LangChain.js and LlamaIndex.TS and an example for the Vercel AI SDK. Its verdicts are byte-identical to the Python library's, checked in CI against more than 5,500 recorded Python verdicts.
 
 ---
 
@@ -409,7 +409,7 @@ A judge tells you how you did, after the fact, on a sample. Citebound decides **
 
 ```python
 verify(answer, passages, question="", *, citation_style="tag",
-       max_stripped_ratio=0.5, min_lexical_overlap=0.25) -> Verdict
+       max_stripped_ratio=0.5, min_lexical_overlap=0.25, checks=()) -> Verdict
 ```
 
 | `Verdict` field | Meaning |
@@ -417,7 +417,8 @@ verify(answer, passages, question="", *, citation_style="tag",
 | `ok` | `True` if the answer may be shown |
 | `answer` | Verified text: supported sentences, re-cited. Empty if refused |
 | `claims` | Each with `text`, `status`, `cited`, `supported_by`, `unsupported_numbers` |
-| `passed` / `stripped` | Claims kept / claims removed |
+| `passed` | `True` when there is a verified answer to show; `False` for any refusal |
+| `stripped` | The claims that were removed |
 | `repaired_citations` | Number of citations re-pointed |
 | `stripped_ratio` | Fraction of claims removed |
 | `refusal`, `is_refusal` | Reason code (`UNVERIFIABLE_ANSWER`, `INSUFFICIENT_EVIDENCE`) |
@@ -430,7 +431,7 @@ verify(answer, passages, question="", *, citation_style="tag",
 | `"numeric"` | `[1]`, `[2, 3]`, `[1][2]` | 1-based position in `passages` |
 | `"tag"` (default) | `[chunk:<id>]` | `Passage.id` |
 
-**Other exports:** `Passage`, `passages_from_texts`, `from_langchain`, `from_llamaindex`, `provenance_hash`, `check_provenance`, `document_sha256`, `normalize_citations`, `strip_citations`, `RefusalReason`, `refusal_text`, `is_refusal`.
+**Other exports:** `names_in_evidence`, `unseen_names`, `Passage`, `passages_from_texts`, `from_langchain`, `from_llamaindex`, `provenance_hash`, `check_provenance`, `document_sha256`, `normalize_citations`, `strip_citations`, `RefusalReason`, `refusal_text`, `is_refusal`.
 
 ### Provenance a reader can verify
 
