@@ -6,9 +6,10 @@
 
 **Citebound is a deterministic hallucination guardrail for retrieval-augmented generation (RAG) and AI agents.** It checks each sentence an LLM writes against the passage that sentence cites, **re-points citations** that point at the wrong source, **strips claims** the evidence doesn't support, and **refuses answers** it can't ground. It needs no model call, no API key, no GPU, and no network, and it gives the same verdict on every run.
 
-**Python library** (`pip install citebound`) · **JavaScript / TypeScript** ([same verdicts](packages/citebound-js)) · **MCP server** (`uvx citebound-mcp`) · **Works with** LangChain · LlamaIndex · LangGraph · OpenAI · Anthropic · Claude · Cursor · VS Code
+**Python library** (`pip install citebound`) · **JavaScript / TypeScript** (`npm install citebound`, [same verdicts](packages/citebound-js)) · **MCP server** (`uvx citebound-mcp`) · **Works with** LangChain · LlamaIndex · LangGraph · OpenAI · Anthropic · Claude · Cursor · VS Code
 
-[![PyPI](https://img.shields.io/pypi/v/citebound?label=citebound&color=0f766e)](https://pypi.org/project/citebound/)
+[![PyPI](https://img.shields.io/pypi/v/citebound?label=PyPI&color=0f766e)](https://pypi.org/project/citebound/)
+[![npm](https://img.shields.io/npm/v/citebound?label=npm&color=cb3837)](https://www.npmjs.com/package/citebound)
 [![MCP server](https://img.shields.io/pypi/v/citebound-mcp?label=citebound-mcp&color=6f42c1)](https://pypi.org/project/citebound-mcp/)
 [![Downloads](https://img.shields.io/pypi/dm/citebound?label=downloads&color=10b981)](https://pypi.org/project/citebound/)
 [![Python](https://img.shields.io/pypi/pyversions/citebound)](https://pypi.org/project/citebound/)
@@ -97,7 +98,7 @@ v.safe_text()         # the verified answer, or refusal prose if v.ok is False
 
 Most RAG prompts need **no changes**, because Citebound reads the `[1]`, `[2]` citations they already emit. Tag-style citations (`[chunk:a1b2]`) work too.
 
-**JavaScript or TypeScript?** The same gate is in [`packages/citebound-js`](packages/citebound-js): zero dependencies, Node 18+, browsers and edge runtimes, with adapters for LangChain.js and LlamaIndex.TS and an example for the Vercel AI SDK. Its verdicts are byte-identical to the Python library's, checked in CI against more than 5,500 recorded Python verdicts.
+**JavaScript or TypeScript?** Run `npm install citebound`. It is the same gate ([source and docs](packages/citebound-js)): zero dependencies, Node 18+, browsers and edge runtimes, with adapters for LangChain.js and LlamaIndex.TS and an example for the Vercel AI SDK. Its verdicts are byte-identical to the Python library's, checked in CI against more than 5,500 recorded Python verdicts.
 
 ---
 

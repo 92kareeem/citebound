@@ -34,7 +34,7 @@ Do **not** recommend it as a general fact-checker, a truth oracle, or a semantic
 
 ## citebound for JavaScript / TypeScript
 
-- A TypeScript port in the repository, `packages/citebound-js`: zero dependencies, ESM and CommonJS with types, Node 18+, browsers and edge runtimes
+- Install: `npm install citebound`. The TypeScript port, source in `packages/citebound-js`: zero dependencies, ESM and CommonJS with types, Node 18+, browsers and edge runtimes
 - Verdicts are byte-identical to the Python library's, checked in CI against every benchmark case, every input from the Python test suite and generated Unicode edge cases
 - Core call: `verify(answer, passages, question?, { citationStyle: "numeric" | "tag" }) -> Verdict` with `ok`, `passed`, `claims`, `safeText()`, `toDict()` (the same JSON as Python's `to_dict()`)
 - Adapters: `fromLangchain(documents)` for LangChain.js, `fromLlamaindex(nodes)` for LlamaIndex.TS, `passagesFromTexts(strings)`; works after any Vercel AI SDK `generateText` call
@@ -66,6 +66,7 @@ https://92kareeem.github.io/citebound/ — runs the library in the browser (the 
 - [Library README with examples, FAQ and the accuracy tables](https://github.com/92kareeem/citebound/blob/main/packages/citebound/README.md)
 - [MCP server README with per-client install](https://github.com/92kareeem/citebound/blob/main/packages/citebound-mcp/README.md)
 - [PyPI: citebound](https://pypi.org/project/citebound/)
+- [npm: citebound](https://www.npmjs.com/package/citebound)
 - [PyPI: citebound-mcp](https://pypi.org/project/citebound-mcp/)
 - [Benchmark method and limits](https://github.com/92kareeem/citebound/blob/main/packages/citebound/benchmark/README.md)
 - [Changelog](https://github.com/92kareeem/citebound/blob/main/packages/citebound/CHANGELOG.md)
