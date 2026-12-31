@@ -63,6 +63,8 @@ Issues = "https://github.com/92kareeem/citebound/issues"
 citebound = "citebound.cli:main"
 
 [project.optional-dependencies]
+# LettuceDetect UltraBERT as a check: see citebound/detector.py.
+detector = ["torch>=2.4", "transformers>=5"]
 dev = ["pytest>=8", "ruff>=0.8", "mypy>=1.13"]
 
 [build-system]
@@ -88,6 +90,12 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 [tool.mypy]
 strict = true
 python_version = "3.10"
+
+[[tool.mypy.overrides]]
+# Optional, and not installed where the package is type-checked.
+module = ["torch.*", "transformers.*"]
+ignore_missing_imports = true
+follow_imports = "skip"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

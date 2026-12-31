@@ -4,6 +4,16 @@ All notable changes to `citebound`. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `citebound.detector.lettucedetect()`, installed with
+  `pip install "citebound[detector]"`: LettuceDetect UltraBERT as a check. On
+  the known-errors benchmark it raises flipped negations caught from 2% to 60%
+  and misplaced names from 0% to 62%. It also flags more clean answers, 39%
+  against 24% on a sample of 400, so it is opt-in.
+
 ## [0.3.0] - 2026-12-31
 
 ### Added
