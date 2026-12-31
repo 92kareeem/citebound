@@ -46,7 +46,7 @@ Your LLM wrote an answer. Citebound fixed it before it shipped:
 - 🔁 **Repaired** the second sentence: it cited `[1]`, but only `[2]` supports it, so a reader who clicks the citation now lands on the right text.
 - ✂️ **Stripped** the third sentence: "2 business days" appears in no passage. The model made it up.
 
-An LLM judge would have *scored* this answer. Citebound **fixed it**, with no model call, in well under a millisecond.
+An LLM judge would have *scored* this answer. Citebound **fixed it**, with no model call, in about a millisecond.
 
 ---
 
@@ -461,7 +461,7 @@ Yes. `from_langchain()` and `from_llamaindex()` convert retriever output without
 No. It's pure-Python string processing with zero dependencies. It runs on AWS Lambda, in air-gapped environments, and in the browser.
 
 ### Is it fast enough to run on every request?
-Yes. It takes sub-millisecond time per answer with no model call, so you can run it on **every** answer rather than a sample.
+Yes. It takes about a millisecond per sentence, with no model call, so you can run it on **every** answer rather than a sample.
 
 ### Does it replace Ragas, DeepEval, or an NLI model?
 No. Those judge *meaning*. Citebound checks *evidence*. Run them for evaluation and for catching paraphrase, and run Citebound on every answer as the deterministic floor.

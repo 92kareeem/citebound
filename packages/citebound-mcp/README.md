@@ -24,7 +24,7 @@ shows `safe_text`, not the draft.
 
 Runs locally over stdio. No model call, no network, no API key, no GPU: the
 check is [`citebound`](https://pypi.org/project/citebound/), a
-deterministic grounding gate that takes microseconds, so it can run on every
+deterministic grounding gate that takes milliseconds, so it can run on every
 answer rather than a sample. Nothing you verify leaves your machine.
 
 ```bash
@@ -246,7 +246,7 @@ AI.
 model checking itself is another model call: it costs tokens, takes seconds,
 and gives a different answer each time. This tool is a rule: a number is in
 the cited passage or it is not. It returns the same verdict every run, in
-microseconds, and tells the model exactly which sentence failed and why.
+milliseconds, and tells the model exactly which sentence failed and why.
 
 **My agent does not cite. Will it still work?** Not yet: with nothing cited
 there is nothing to check, and the tool says so (`ok: false`, "No citations
