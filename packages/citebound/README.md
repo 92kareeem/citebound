@@ -244,7 +244,8 @@ those sentences to a reviewer.
 ### Add a trained detector
 
 For flipped negations and misplaced names or figures, add
-[LettuceDetect UltraBERT](https://huggingface.co/KRLabsOrg/lettucedect-ultrabert-380m):
+[LettuceDetect UltraBERT](https://huggingface.co/KRLabsOrg/lettucedect-ultrabert-380m)
+(citebound 0.4.0 and later):
 
 ```bash
 pip install "citebound[detector]"
