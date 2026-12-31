@@ -18,6 +18,9 @@ python -m http.server -d playground/dist 8000
 - `worker.js`: a module Web Worker that imports the library and runs `verify()`.
 - `build.py`: copies the static files, builds `citebound-js` and copies its ES
   modules into `dist/lib/`, writes `manifest.json`.
+- `record_demo.py`: records the README's demo GIF from the built page
+  (`docs/assets/playground-demo.gif`; needs ffmpeg). Re-run it when the page's
+  look changes.
 - `test_playground.py`: what CI runs on every pull request that touches the
   playground or either package (`.github/workflows/pages.yml`). It loads every
   example, edits the inputs, round-trips a share link, asserts that the page's
