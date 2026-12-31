@@ -28,13 +28,13 @@ Source checkout, with the polarity, unit and evidence-commentary guards.
 
 | Metric | Value |
 |---|---|
-| Pair accuracy | **23%** (31 of 134) |
-| Hallucinated sentences caught | 37 of 134 (28%) |
+| Pair accuracy | **24%** (32 of 134) |
+| Hallucinated sentences caught | 38 of 134 (28%) |
 | Clean sentences wrongly dropped | 16 of 134 (12%) |
 
 | Class | Pairs | Right | Caught | Wrongly dropped |
 |---|---:|---:|---:|---:|
-| `rt-evident-conflict` | 40 | 7 | 9 / 40 | 6 / 40 |
+| `rt-evident-conflict` | 40 | 8 | 10 / 40 | 6 / 40 |
 | `rt-evident-baseless` | 40 | 15 | 16 / 40 | 3 / 40 |
 | `rt-subtle-baseless` | 40 | 8 | 11 / 40 | 5 / 40 |
 | `rt-subtle-conflict` | 14 | 1 | 1 / 14 | 2 / 14 |
@@ -43,7 +43,7 @@ This is much harder than the hand-written set, and the gap is the honest one.
 Hand-written cases mutate one operator or one unit, which string logic can see.
 Most real hallucinations are new information that simply is not in the passages,
 or a quiet contradiction phrased in the source's own vocabulary, and a lexical
-checker sees neither. Nobody should read 29% as a hallucination-detection rate
+checker sees neither. Nobody should read 24% as a hallucination-detection rate
 for a production system; read it as how much of the problem the deterministic
 layer reaches on its own.
 

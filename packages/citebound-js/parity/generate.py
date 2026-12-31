@@ -33,7 +33,15 @@ PACKAGE = HERE.parent.parent / "citebound"
 sys.path.insert(0, str(PACKAGE / "src"))
 
 import citebound  # noqa: E402
-from citebound import citations, grounding, names, numbers, refusal, stopwords  # noqa: E402
+from citebound import (  # noqa: E402
+    citations,
+    grounding,
+    names,
+    numbers,
+    refusal,
+    stopwords,
+    units,
+)
 from citebound.passages import Passage, passages_from_texts  # noqa: E402
 
 GOLDEN = HERE / "golden.jsonl"
@@ -690,6 +698,26 @@ PLEASANTRIES = [
 ]
 
 
+def unit_pairs() -> list[dict[str, Any]]:
+    """Every spelling of every unit, against its own unit and the next one."""
+    groups = list(units._UNIT_GROUPS.items())
+    out = []
+    for g, (name, spellings) in enumerate(groups):
+        for i, said in enumerate(spellings):
+            hyphen = "-" if i % 2 else " "
+            for other in (spellings[0], groups[(g + 1) % len(groups)][1][-1]):
+                passage = f"The item measures 40{hyphen}{other} overall."
+                out.append(
+                    verify_record(
+                        f"units:{name}.{i}",
+                        f"The item measures 40 {said} overall [1].",
+                        passages_from_texts([passage]),
+                        "",
+                    )
+                )
+    return out
+
+
 def pleasantries() -> list[dict[str, Any]]:
     fact = "Refunds take 30 days"
     out = []
@@ -754,6 +782,7 @@ def build() -> str:
     records += generated_names(random.Random(SEED + 3))
     records += generated_figures(random.Random(SEED + 4))
     records += pleasantries()
+    records += unit_pairs()
     seen: set[str] = set()
     lines = []
     for r in records:

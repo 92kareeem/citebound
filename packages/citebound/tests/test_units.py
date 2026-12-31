@@ -35,6 +35,8 @@ def statuses(answer: str, texts: list[str], question: str = "") -> list[str]:
         ("The rate is 4.5 percent.", {"4.5": {"percent"}}),
         ("The fee is 1,200 USD.", {"1200": {"usd"}}),
         ("Storage is 50 GB.", {"50": {"gb"}}),
+        ("A 19-year-old signed.", {"19": {"year"}}),
+        ("The room is 12 feet wide.", {"12": {"foot"}}),
     ],
 )
 def test_a_figure_is_bound_to_the_unit_beside_it(text: str, expected: dict) -> None:
@@ -99,6 +101,8 @@ def test_an_ambiguous_figure_is_not_a_conflict() -> None:
         ("The annual licence costs 500 EUR [1].", "The annual licence costs 500 USD."),
         ("Implementation finishes within 12 months [1].", "Implementation finishes in 12 weeks."),
         ("The export is 50 MB [1].", "The export is 50 GB."),
+        ("The driver is 19 months old [1].", "The driver is a 19-year-old."),
+        ("The airport is 5 feet from the campus [1].", "The airport is 5 miles from the campus."),
     ],
 )
 def test_a_swapped_unit_is_stripped(answer: str, evidence: str) -> None:
@@ -118,6 +122,7 @@ def test_a_swapped_unit_is_stripped(answer: str, evidence: str) -> None:
         ("Delivery can take 3 days [1].", "Delivery takes 3 to 5 days."),
         # A plural on one side only.
         ("The term is 1 year [1].", "The term is 1 years."),
+        ("Whisk in 2 cups of stock [1].", "Whisk in 2 tablespoons of oil and 1 1/2 cups of stock."),
     ],
 )
 def test_the_same_quantity_written_differently_is_kept(answer: str, evidence: str) -> None:
@@ -136,11 +141,12 @@ def test_a_rate_carries_both_its_currency_and_its_period() -> None:
     assert statuses(answer, ["The average premium is $1,720 for a 55 year old."]) == ["supported"]
 
 
-def test_pound_is_not_read_as_a_currency() -> None:
-    """ "$1.98 per pound" and "44 pounds" are mass; "40 pounds" could be either."""
-    assert figures("The ham is $1.98 per pound.")["1.98"] == frozenset({"usd"})
+def test_pounds_agree_with_money_and_with_mass() -> None:
+    """ "40 pounds" may be sterling or flour, so it clashes with neither."""
     answer = "The largest wallabies weigh up to 44 pounds [1]."
-    assert statuses(answer, ["Large wallabies weigh up to 44 pounds."]) == ["supported"]
+    assert statuses(answer, ["Large wallabies weigh up to 44 lbs."]) == ["supported"]
+    assert statuses("The entry fee is 44 pounds [1].", ["The entry fee is £44."]) == ["supported"]
+    assert statuses(answer, ["Large wallabies weigh up to 44 ounces."]) == ["stripped"]
 
 
 def test_a_following_amount_does_not_lend_its_currency_to_the_figure_before_it() -> None:

@@ -116,11 +116,11 @@ apply unchanged, and every benchmark case is part of this package's parity suite
 
 | Metric | Hand-written, 52 pairs | **Derived from RAGTruth, 134 pairs** |
 |---|---|---|
-| Pair accuracy | 63% (33 of 52) | **23% (31 of 134)** |
-| Wrong claims caught | 34 of 51 | 37 of 134 |
+| Pair accuracy | 63% (33 of 52) | **24% (32 of 134)** |
+| Wrong claims caught | 34 of 51 | 38 of 134 |
 | Right claims dropped | 3 of 53 | 16 of 134 |
 
-**Read 23% as the share of real, human-labelled hallucinations a deterministic
+**Read 24% as the share of real, human-labelled hallucinations a deterministic
 layer catches on its own, never as a detection rate.** It checks evidence, not
 meaning: strong on fabricated figures, wrong citations, negation and swapped
 units; weak on paraphrase. Use it as a floor under an LLM judge or an NLI model,

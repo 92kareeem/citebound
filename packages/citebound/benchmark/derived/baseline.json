@@ -5,9 +5,9 @@
     "pairs_ok": 15
   },
   "rt-evident-conflict": {
-    "false_accept": 31,
+    "false_accept": 30,
     "false_refuse": 6,
-    "pairs_ok": 7
+    "pairs_ok": 8
   },
   "rt-subtle-baseless": {
     "false_accept": 29,

@@ -4,8 +4,8 @@
 
 | Metric | Value |
 |---|---|
-| Pair accuracy (both halves right) | **23%** (31 of 134) |
-| False accepts (wrong claim kept) | 97 of 134 (72%) |
+| Pair accuracy (both halves right) | **24%** (32 of 134) |
+| False accepts (wrong claim kept) | 96 of 134 (72%) |
 | False refusals (right claim dropped) | 16 of 134 (12%) |
 
 ## By class
@@ -13,7 +13,7 @@
 | Class | Pairs | Pairs right | False accepts | False refusals |
 |---|---:|---:|---:|---:|
 | rt-evident-baseless | 40 | 15 | 24 / 40 | 3 / 40 |
-| rt-evident-conflict | 40 | 7 | 31 / 40 | 6 / 40 |
+| rt-evident-conflict | 40 | 8 | 30 / 40 | 6 / 40 |
 | rt-subtle-baseless | 40 | 8 | 29 / 40 | 5 / 40 |
 | rt-subtle-conflict | 14 | 1 | 13 / 14 | 2 / 14 |
 
@@ -88,7 +88,6 @@
 | `rt-14455-marked` | rt-evident-conflict | reject | supported (false accept) | Evident Conflict marked by a RAGTruth annotator: EVIDENT CONFLICT Original: information is mentioned in Passage 3 AIGC: Passage 1 |
 | `rt-14459-clean` | rt-subtle-baseless | keep | stripped (false refusal) | same answer and passages, carrying no annotator mark |
 | `rt-14463-marked` | rt-evident-conflict | reject | supported (false accept) | Evident Conflict marked by a RAGTruth annotator: EVIDENT CONFLICT Original: These steps and details are mentioned in Passage 1 and 2 AIGC: Passage 3 |
-| `rt-14467-marked` | rt-evident-conflict | reject | supported (false accept) | Evident Conflict marked by a RAGTruth annotator: EVIDENT CONFLICT Original: 46 grams per day for an adult woman AIGC: 56 grams per day for an adult woman (56 grams is for men) |
 | `rt-14472-marked` | rt-evident-conflict | reject | supported (false accept) | Evident Conflict marked by a RAGTruth annotator: EVIDENT CONFLICT Original: "Thigh contraction... Sit up straight on a chair. Slowly straighten and raise your right leg until straight with your foot pointing s |
 | `rt-14472-clean` | rt-evident-conflict | keep | stripped (false refusal) | same answer and passages, carrying no annotator mark |
 | `rt-14476-marked` | rt-subtle-conflict | reject | supported (false accept) | Subtle Conflict marked by a RAGTruth annotator: SUBTLE CONFLICT Original: "Ask questions in a non-threatening way." Generated: talk about their feelings in a non-threatening way |

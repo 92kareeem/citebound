@@ -51,6 +51,15 @@ All notable changes to `citebound`. The format follows
   responses no other sentence changed, and 67 clean answers are no longer
   flagged.
 
+- The unit check knows feet, inches, yards, metres, centimetres, millimetres,
+  ounces, litres, millilitres and gallons, reads hyphenated units ("a
+  19-year-old"), and lets "pounds" stand for money or mass but not for another
+  unit. On clean RAGTruth train answers with one unit swapped, 388 of 428 are
+  caught, up from 351. On that split's real answers, 16 more sentences are
+  stripped, 10 of them marked by annotators. Cups and spoons were tried and
+  left out: they stripped correct recipe lines. The derived benchmark goes from 31 to 32
+  of 134 pairs.
+
 ## [0.3.0] - 2026-12-26
 
 ### Changed

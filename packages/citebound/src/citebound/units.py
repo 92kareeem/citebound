@@ -26,7 +26,9 @@ from .numbers import scan
 from .passages import Passage
 
 # canonical -> the spellings that mean it. Single letters that collide with
-# other conventions (m for million or metre, g for gram) are left out.
+# other conventions (m for million or metre, g for gram) are left out. So are
+# cups and spoons: recipes write them after fractions ("1 1/2 cups"), which the
+# figure scan does not read, and binding them stripped correct ingredients.
 _UNIT_GROUPS: dict[str, tuple[str, ...]] = {
     "second": ("second", "seconds", "sec", "secs"),
     "minute": ("minute", "minutes", "min", "mins"),
@@ -38,10 +40,9 @@ _UNIT_GROUPS: dict[str, tuple[str, ...]] = {
     "year": ("year", "years"),
     "usd": ("usd", "dollar", "dollars", "$"),
     "eur": ("eur", "euro", "euros", "€"),
-    # "pound" alone is left out on purpose: it is a currency in "40 pounds
-    # sterling" and a mass in "40 pounds of flour", and binding it either way
-    # makes an honest sentence collide with its own evidence.
-    "gbp": ("gbp", "£"),
+    # "pounds" is money in "40 pounds sterling" and a mass in "40 pounds of
+    # flour", so it stands for both and agrees with either.
+    "gbp": ("gbp", "£", "pound", "pounds"),
     "inr": ("inr", "rupee", "rupees", "₹"),
     "jpy": ("jpy", "yen"),
     "percent": ("percent", "percentage", "pct", "%"),
@@ -51,20 +52,34 @@ _UNIT_GROUPS: dict[str, tuple[str, ...]] = {
     "gb": ("gb", "gigabyte", "gigabytes"),
     "tb": ("tb", "terabyte", "terabytes"),
     "kilogram": ("kg", "kilogram", "kilograms"),
-    "pound_mass": ("lb", "lbs"),
+    "pound_mass": ("lb", "lbs", "pound", "pounds"),
+    "ounce": ("oz", "ounce", "ounces"),
     "kilometre": ("km", "kilometre", "kilometres", "kilometer", "kilometers"),
+    "metre": ("metre", "metres", "meter", "meters"),
+    "centimetre": ("cm", "centimetre", "centimetres", "centimeter", "centimeters"),
+    "millimetre": ("mm", "millimetre", "millimetres", "millimeter", "millimeters"),
     "mile": ("mile", "miles"),
+    "yard": ("yard", "yards"),
+    "foot": ("ft", "foot", "feet"),
+    "inch": ("inch", "inches"),
+    "litre": ("litre", "litres", "liter", "liters"),
+    "millilitre": ("ml", "millilitre", "millilitres", "milliliter", "milliliters"),
+    "gallon": ("gallon", "gallons"),
 }
-_ALIASES: dict[str, str] = {
-    spelling: canonical for canonical, group in _UNIT_GROUPS.items() for spelling in group
+_ALIASES: dict[str, frozenset[str]] = {
+    spelling: frozenset(name for name, group in _UNIT_GROUPS.items() if spelling in group)
+    for spellings in _UNIT_GROUPS.values()
+    for spelling in spellings
 }
+_NONE: frozenset[str] = frozenset()
 _CURRENCIES = frozenset({"usd", "eur", "gbp", "inr", "jpy"})
 _CURRENCY_SYMBOLS = frozenset("$€£₹")
 
 _SYMBOLS = "%$€£₹"
 # Only spaces and tabs are skipped, so a unit never binds across a line break,
-# and anything that is not a word or a unit symbol ends the search.
-_NEXT = re.compile(rf"[ \t]*([A-Za-z]+|[{_SYMBOLS}])")
+# and anything that is not a word or a unit symbol ends the search. A hyphen
+# may stand for the space, as in "a 19-year-old".
+_NEXT = re.compile(rf"(?:-|[ \t]*)([A-Za-z]+|[{_SYMBOLS}])")
 _PREVIOUS = re.compile(rf"([A-Za-z]+|[{_SYMBOLS}])[ \t]*$")
 # "3 business days" and "30 calendar days" must still bind; two words is enough
 # for the qualifiers that occur in practice, and short enough that the next
@@ -86,43 +101,35 @@ def figures(text: str) -> dict[str, frozenset[str]]:
         # Both ends, not the first that matches: "$1,720 per year" is a sum of
         # money AND a rate per year. Recording only one of them makes the same
         # quantity disagree with itself when the evidence words it differently.
-        units = {
-            unit
-            for unit in (
-                _unit_after(text, figure.end),
-                _currency_before(text, figure.start),
-            )
-            if unit is not None
-        }
+        units = _unit_after(text, figure.end) | _currency_before(text, figure.start)
         if units:
             bound.setdefault(figure.value, set()).update(units)
     return {number: frozenset(units) for number, units in bound.items()}
 
 
-def _unit_after(text: str, position: int) -> str | None:
+def _unit_after(text: str, position: int) -> frozenset[str]:
     """The first unit within the lookahead, not crossing into another quantity."""
     for _ in range(_LOOKAHEAD):
         word = _NEXT.match(text, position)
         if word is None:
-            return None
+            return _NONE
         token = word.group(1)
         # A currency symbol opens the next amount, as in "aged 55 is $1,720".
         if token in _CURRENCY_SYMBOLS:
-            return None
+            return _NONE
         unit = _ALIASES.get(token.lower())
         if unit is not None:
             return unit
         position = word.end()
-    return None
+    return _NONE
 
 
-def _currency_before(text: str, position: int) -> str | None:
+def _currency_before(text: str, position: int) -> frozenset[str]:
     """A currency written in front of its amount, as in "$500" or "USD 500"."""
     word = _PREVIOUS.search(text, max(0, position - _BEHIND), position)
     if word is None:
-        return None
-    unit = _ALIASES.get(word.group(1).lower())
-    return unit if unit in _CURRENCIES else None
+        return _NONE
+    return _ALIASES.get(word.group(1).lower(), _NONE) & _CURRENCIES
 
 
 def conflicts(claim: Bindings, evidence: Bindings) -> bool:
