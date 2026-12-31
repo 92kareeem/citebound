@@ -132,7 +132,7 @@ Four steps run on every answer:
 |---|---|
 | The user's question contains a number ("is 20 days inside the window?") | Restating it isn't treated as fabrication |
 | One sentence cites `[1][2][3]` after a summary | It's checked against all three passages together, but keeps only the citations it actually relies on |
-| List markers (`1.`), lead-ins ("The main ones are:") | These aren't treated as claims |
+| List markers (`1.`), lead-ins ("The main ones are:"), pleasantries ("I hope this helps!") | These aren't treated as claims |
 | `【1】`, `[ chunk: id ]`, full-width brackets | Read as citations. `[sic]` isn't |
 | `1,200` vs `1200`, `4.0` vs `4`, "thirty" vs `30`, "5:00 pm" vs `17:00` | Treated as the same number |
 | "The two women argued" (zero to three in words, with no unit) | Not held to the passage, which may simply name them. "Two days" is |

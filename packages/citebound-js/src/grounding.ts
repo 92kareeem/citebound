@@ -87,6 +87,25 @@ const BARE_CITATION_RE = ignoreCase(
     `(?:${SP}*(?:,${SP}*and|,|and|-|to)${SP}*[${D}]+)*\\)?\\.?${END}`,
 );
 const HAS_DIGIT_RE = new RegExp(`[${D}]`, "u");
+// Chat pleasantries: "Sure, I can help you with that!", "I hope this helps!".
+// The whole sentence must match and every word is fixed, so there is no slot
+// for a topic. See grounding.py for the wording left out on purpose.
+const QUESTIONS = `any${SP}+(?:(?:other|further|more|additional)${SP}+)?questions`;
+const PLEASANTRY_RE = ignoreCase(
+  `^(?:` +
+    `(?:sure|certainly|absolutely|of${SP}+course)[,!.]?${SP}+` +
+    `i(?:${SP}+can|${SP}+will|['’]ll|['’]d${SP}+be${SP}+(?:happy|glad)${SP}+to)${SP}+help` +
+    `(?:${SP}+you)?(?:${SP}+with${SP}+(?:this|that))?` +
+    `|(?:i${SP}+)?hope${SP}+(?:this|that|it)${SP}+(?:helps|answers${SP}+your${SP}+question)` +
+    `|(?:please${SP}+)?let${SP}+me${SP}+know${SP}+if${SP}+you${SP}+` +
+    `(?:have${SP}+${QUESTIONS}|need${SP}+(?:any${SP}+)?(?:further|more)${SP}+(?:help|assistance|clarification))` +
+    `(?:${SP}+or${SP}+(?:need${SP}+further${SP}+clarification` +
+    `|if${SP}+there['’]s${SP}+anything${SP}+else${SP}+i${SP}+can${SP}+help${SP}+with))?` +
+    `|if${SP}+you${SP}+have${SP}+${QUESTIONS}(?:${SP}+or${SP}+concerns)?,?${SP}+` +
+    `(?:please${SP}+)?(?:feel${SP}+free${SP}+to${SP}+ask|let${SP}+me${SP}+know)` +
+    `|(?:please${SP}+)?feel${SP}+free${SP}+to${SP}+ask(?:${SP}+if${SP}+you${SP}+have${SP}+${QUESTIONS})?` +
+    `)[.!]*$`,
+);
 
 
 export const ClaimStatus = {
@@ -309,9 +328,12 @@ function withoutChunkRefs(sentence: string): string {
   return strip(text.replace(RUNS_OF_SPACE_RE, " "));
 }
 
-/** "The main ones are:" introduces the claims that follow and asserts nothing. */
-function isLeadIn(sentence: string): boolean {
-  return rstrip(sentence).endsWith(":");
+/** A lead-in ("The main ones are:"), a pleasantry, or too short to be a claim. */
+function assertsNothing(sentence: string): boolean {
+  const text = strip(sentence);
+  return (
+    text.endsWith(":") || words(text).length < MIN_WORDS_PER_SENTENCE || PLEASANTRY_RE.test(text)
+  );
 }
 
 /** A blanket admission of no answer, naming no specific topic. */
@@ -569,7 +591,7 @@ export function verify(
         acceptAsCommentary(strip(rstrip(sentence, ".")), tagIds, cited);
         continue;
       }
-      if (isLeadIn(sentence) || words(sentence).length < MIN_WORDS_PER_SENTENCE) {
+      if (assertsNothing(sentence)) {
         continue; // not a claim; counts neither for nor against
       }
       total += 1;

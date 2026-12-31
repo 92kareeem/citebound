@@ -130,7 +130,8 @@ Details that came from real failures, each with a test:
 - A sentence citing **several passages at once** (`[1][2][3]` after a summary)
   is supported by their union, but each sentence keeps only the passages it
   actually rests on.
-- **List markers** (`1.`), **lead-ins** ("The main ones are:") and passage ids
+- **List markers** (`1.`), **lead-ins** ("The main ones are:"),
+  **pleasantries** ("I hope this helps!") and passage ids
   the model wrote into the prose are not claims and are not counted.
 - `【1】`, `[ chunk: id ]` and full-width brackets are read as citations;
   `[sic]` is not.

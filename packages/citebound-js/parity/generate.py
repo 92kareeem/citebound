@@ -664,6 +664,45 @@ def generated_figures(rng: random.Random) -> list[dict[str, Any]]:
     return out
 
 
+# Every branch of the pleasantry wording, and near misses that must be checked.
+PLEASANTRIES = [
+    "Sure, I can help you with that!",
+    "Certainly! I will help",
+    "Of course, I'll help you.",
+    "ABSOLUTELY I’D BE GLAD TO HELP WİTH THIS",
+    "I hope this helps!",
+    "Hope that answers your question",
+    "Let me know if you have any questions.",
+    "Please let me know if you need any further clarification!!",
+    "Let me know if you have any more questions or need further clarification.",
+    "Let me know if you need more help or if there's anything else I can help with.",
+    "If you have any additional questions or concerns, please let me know.",
+    "If you have any other questions feel free to ask",
+    "Feel free to ask",
+    "Please feel free to ask if you have any further questions.",
+    "I hope this helps you",
+    "I hope this helps?",
+    "Sure, I can help you with that refund.",
+    "Sure I'd help",
+    "Let me know if you need help.",
+    "Refunds take 30 days, I hope this helps!",
+    "- I hope this helps!",
+]
+
+
+def pleasantries() -> list[dict[str, Any]]:
+    fact = "Refunds take 30 days"
+    out = []
+    for i, text in enumerate(PLEASANTRIES):
+        for j, spaced in enumerate(
+            [text, *(text.replace(" ", ws).rstrip() + ws for ws in DISPUTED), text.lower()]
+        ):
+            for k, answer in enumerate([f"{spaced} [1]", f"{fact} [1]. {spaced}\n{fact} [1]."]):
+                source = f"pleasantry:{i}.{j}.{k}"
+                out.append(verify_record(source, answer, passages_from_texts([f"{fact}."]), ""))
+    return out
+
+
 def stopword_lists() -> list[dict[str, Any]]:
     """Pin the function-word lists, so a typo in either port fails parity."""
     lists = {
@@ -714,6 +753,7 @@ def build() -> str:
     records += stopword_lists()
     records += generated_names(random.Random(SEED + 3))
     records += generated_figures(random.Random(SEED + 4))
+    records += pleasantries()
     seen: set[str] = set()
     lines = []
     for r in records:

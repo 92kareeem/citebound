@@ -129,6 +129,27 @@ _BARE_CITATION_RE = re.compile(
     r"^\(?(?:see\s+)?passages?\s+\d+(?:\s*(?:,\s*and|,|and|-|to)\s*\d+)*\)?\.?$", re.IGNORECASE
 )
 _HAS_DIGIT_RE = re.compile(r"\d")
+# Chat pleasantries: "Sure, I can help you with that!", "I hope this helps!".
+# The whole sentence must match and every word is fixed, so there is no slot
+# for a topic. "I hope these suggestions help you find the updates you are
+# looking for" is left out on purpose: RAGTruth's annotators marked it.
+_QUESTIONS = r"any\s+(?:(?:other|further|more|additional)\s+)?questions"
+_PLEASANTRY_RE = re.compile(
+    r"(?:"
+    r"(?:sure|certainly|absolutely|of\s+course)[,!.]?\s+"
+    r"i(?:\s+can|\s+will|['’]ll|['’]d\s+be\s+(?:happy|glad)\s+to)\s+help"
+    r"(?:\s+you)?(?:\s+with\s+(?:this|that))?"
+    r"|(?:i\s+)?hope\s+(?:this|that|it)\s+(?:helps|answers\s+your\s+question)"
+    r"|(?:please\s+)?let\s+me\s+know\s+if\s+you\s+"
+    rf"(?:have\s+{_QUESTIONS}|need\s+(?:any\s+)?(?:further|more)\s+(?:help|assistance|clarification))"
+    r"(?:\s+or\s+(?:need\s+further\s+clarification"
+    r"|if\s+there['’]s\s+anything\s+else\s+i\s+can\s+help\s+with))?"
+    rf"|if\s+you\s+have\s+{_QUESTIONS}(?:\s+or\s+concerns)?,?\s+"
+    r"(?:please\s+)?(?:feel\s+free\s+to\s+ask|let\s+me\s+know)"
+    rf"|(?:please\s+)?feel\s+free\s+to\s+ask(?:\s+if\s+you\s+have\s+{_QUESTIONS})?"
+    r")[.!]*",
+    re.IGNORECASE,
+)
 
 
 # A caller's own test of a claim against the evidence it rests on: an NLI
@@ -266,9 +287,14 @@ def _without_chunk_refs(sentence: str) -> str:
     return re.sub(r"\s{2,}", " ", text).strip()
 
 
-def _is_lead_in(sentence: str) -> bool:
-    """ "The main ones are:" introduces the claims that follow and asserts nothing."""
-    return sentence.rstrip().endswith(":")
+def _asserts_nothing(sentence: str) -> bool:
+    """A lead-in ("The main ones are:"), a pleasantry, or too short to be a claim."""
+    text = sentence.strip()
+    return (
+        text.endswith(":")
+        or len(words(text)) < MIN_WORDS_PER_SENTENCE
+        or _PLEASANTRY_RE.fullmatch(text) is not None
+    )
 
 
 def _is_evidence_commentary(sentence: str) -> bool:
@@ -557,7 +583,7 @@ def verify(
             if _is_evidence_commentary(sentence):
                 accept_as_commentary(sentence.rstrip(".").strip(), tag_ids, cited)
                 continue
-            if _is_lead_in(sentence) or len(words(sentence)) < MIN_WORDS_PER_SENTENCE:
+            if _asserts_nothing(sentence):
                 continue  # not a claim; counts neither for nor against
             total += 1
             plain = _LIST_MARKER_RE.sub("", sentence)
@@ -610,7 +636,7 @@ def verify(
                     cited_ids.append(p.id)
 
     if total == 0:
-        # Nothing but lead-ins and passage references: no claim was made, so
+        # Nothing but lead-ins, pleasantries and passage references: no claim was made, so
         # there is nothing to stand behind. Fail closed, as for no citations.
         return _failed(text, tuple(claims), 1.0)
 

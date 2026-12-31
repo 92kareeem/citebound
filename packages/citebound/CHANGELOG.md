@@ -44,6 +44,13 @@ All notable changes to `citebound`. The format follows
   its passage ("1 hour and 20 minutes" for "one hour and twenty minutes"); the
   other had been stripped only for the 2 in "(passage 2)".
 
+- Chat pleasantries ("Sure, I can help you with that!", "I hope this helps!",
+  "Let me know if you have any further questions.") are dropped like lead-ins
+  instead of being stripped as unsupported claims. The whole sentence must
+  match a fixed wording, so none can carry a claim. Over all 17,790 RAGTruth
+  responses no other sentence changed, and 67 clean answers are no longer
+  flagged.
+
 ## [0.3.0] - 2026-12-26
 
 ### Changed
