@@ -126,6 +126,10 @@ meaning: strong on fabricated figures, swapped units and wrong citations;
 weak on negation, names and paraphrase. Use it as a floor under an LLM judge or an NLI model,
 not as a replacement for one.
 
+It suits prose sources. On raw JSON records it strips far too many correct
+sentences, so compare the fields directly there:
+[measured by source](../citebound/README.md#how-accurate-is-it).
+
 ## Add your own judge
 
 The built-in checks compare words and figures, not meaning. To cover meaning
