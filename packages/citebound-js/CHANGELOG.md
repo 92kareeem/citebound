@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The 19 in "COVID-19" is no longer read as a figure. A source that says only
+  "COVID" now supports a sentence that says "COVID-19", and a source that
+  mentions COVID-19 no longer supports "19 cases".
+
 ## 0.1.0
 
 First release: a TypeScript port of the Python library `citebound` 0.3.0.

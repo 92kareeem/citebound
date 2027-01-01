@@ -86,6 +86,9 @@ def test_the_missing_figure_is_reported_in_digits() -> None:
         ("1,200 and 4.00 and 4.50", ["1200", "4", "4.50"]),
         ("version 2.0.1", ["2.0", "1"]),
         ("version 1.2.0.0", ["1.2", "0.0"]),
+        ("COVID-19, covid-19-related, Covid-19.", []),
+        ("COVID-190, COVID-19.5, COVID 19, SARS-19", ["190", "19.5", "19", "19"]),
+        ("19 COVID-19 cases in 19 days", ["19", "19"]),
     ],
 )
 def test_scan(text: str, values: list[str]) -> None:
@@ -104,3 +107,16 @@ def test_scan(text: str, values: list[str]) -> None:
 )
 def test_times_of_day(text: str, times: set[str]) -> None:
     assert {s for s in stated(text) if s.startswith("@")} == times
+
+
+@pytest.mark.parametrize(
+    ("claim", "evidence", "ok"),
+    [
+        ("The clinic closed during the COVID-19 pandemic", "The clinic closed for COVID.", True),
+        ("The clinic reported 19 new cases", "The clinic reported new COVID-19 cases.", False),
+        ("The clinic saw 40 COVID-19 cases", "The clinic saw 30 COVID-19 cases.", False),
+    ],
+)
+def test_the_19_in_covid_19_is_not_a_figure(claim: str, evidence: str, ok: bool) -> None:
+    v = verify(f"{claim} [1].", passages_from_texts([evidence]), citation_style="numeric")
+    assert v.ok is ok
