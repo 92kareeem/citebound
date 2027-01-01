@@ -14,6 +14,9 @@ const DIGITS = new RegExp(`[${D}][${D},]*(?:\\.[${D}]+)?`, "gu");
 // a figure of its own.
 const ZERO_FRACTION = /\.0+$/;
 const ATTACHED = new RegExp(`\\.[${D}]`, "uy");
+// The 19 in "COVID-19" is part of a name, not a figure.
+const COVID_19 = /[Cc][Oo][Vv][Ii][Dd]-19(?![0-9]|[.,][0-9])/uy;
+const COVID = "COVID-".length;
 
 const UNITS =
   "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(
@@ -64,6 +67,8 @@ export function scan(text: string): Figure[] {
   const out: Figure[] = [];
   for (const match of text.matchAll(DIGITS)) {
     const start = match.index;
+    COVID_19.lastIndex = Math.max(0, start - COVID);
+    if (COVID_19.test(text)) continue;
     const end = start + match[0].length;
     let value = match[0].replaceAll(",", "");
     ATTACHED.lastIndex = end;

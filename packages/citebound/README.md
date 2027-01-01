@@ -344,6 +344,21 @@ On 827 real answers with one known error added, it catches 96% of invented
 figures and 90% of swapped units, and almost no flipped negations or misplaced
 names. [Results next to five trained detectors](https://github.com/92kareeem/citebound/tree/main/packages/citebound/benchmark/edits).
 
+**Use it on prose, not raw records.** False alarms depend on the source. On
+RAGTruth's held-out answers, these are the correct ones that had at least one
+sentence stripped:
+
+| Source | Correct answers with a sentence stripped |
+|---|---:|
+| News articles, summarised | 5% (34 of 696) |
+| Web passages, for question answering | 16% (115 of 740) |
+| JSON business records, described in prose | 78% (249 of 321) |
+
+A record says `"OutdoorSeating": true` and the answer says "offers outdoor
+seating", which share no whole word. Writing each record out as sentences first
+brought 78% down to 55%, but hallucinated answers flagged also fell, from 85% to
+63%. For data like this, compare the fields directly instead.
+
 Run both yourself, and score your own tool on identical inputs — `cases.jsonl`
 is plain JSONL for exactly that:
 

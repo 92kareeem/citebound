@@ -4,6 +4,14 @@ All notable changes to `citebound`. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- The 19 in "COVID-19" is no longer read as a figure. A source that says only
+  "COVID" now supports a sentence that says "COVID-19", and a source that
+  mentions COVID-19 no longer supports "19 cases".
+
 ## [0.3.0] - 2026-12-31
 
 ### Added
