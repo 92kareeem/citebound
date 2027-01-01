@@ -101,6 +101,27 @@ uvx citebound-mcp --transport streamable-http --host 0.0.0.0 --port 8765
 # clients connect to http://<host>:8765/mcp
 ```
 
+**With Docker**, if you would rather not install Python or `uv`:
+
+```json
+{
+  "mcpServers": {
+    "citebound": {
+      "command": "docker",
+      "args": ["run", "-i", "--rm", "--network", "none", "ghcr.io/92kareeem/citebound-mcp"]
+    }
+  }
+}
+```
+
+`--network none` is optional: it makes Docker enforce that nothing you verify
+can leave the container. To serve over HTTP instead:
+
+```bash
+docker run --rm -p 127.0.0.1:8765:8765 ghcr.io/92kareeem/citebound-mcp \
+  --transport streamable-http --host 0.0.0.0
+```
+
 **From Python**, if you would rather manage the environment yourself:
 `pip install citebound-mcp`, then the command is `citebound-mcp`
 (or `python -m citebound_mcp`).
@@ -261,9 +282,8 @@ order the model saw them so that `[1]` means the first. Objects with `id`,
 came from.
 
 **Does it work in languages other than English?** Numbers are checked in any
-language. The word-overlap rule uses an English stop-word list, so for other
-languages it is stricter than intended; multilingual stop-words are on the
-roadmap of `citebound`.
+language, and words in any script. Function-word lists cover ten languages; in
+others the word-overlap rule is less precise.
 
 **Is there a version I can call from Python without MCP?**
 [`citebound`](https://pypi.org/project/citebound/) is the library;
