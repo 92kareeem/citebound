@@ -12,6 +12,9 @@ All notable changes to `citebound`. The format follows
   `citebound.llamaindex.verified()`: when streaming, each sentence arrives as
   soon as it has passed. Without it, the answer still arrives in one piece.
 
+- `quotes(claim, passages)`: the sentence of the source behind a claim, with its
+  offsets, a match score, and a link that opens a web source at that sentence.
+
 ### Changed
 
 - `VerifiedStream` no longer rereads what it has already checked, so its cost

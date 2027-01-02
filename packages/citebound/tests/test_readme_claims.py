@@ -5,7 +5,14 @@ behaviour it promises is pinned here. If one of these fails, fix the code or
 fix the README, never just the test.
 """
 
-from citebound import REFUSAL_SENTINEL, ClaimStatus, passages_from_texts, verify
+from citebound import (
+    REFUSAL_SENTINEL,
+    ClaimStatus,
+    Passage,
+    passages_from_texts,
+    quotes,
+    verify,
+)
 
 REFUND = passages_from_texts(
     [
@@ -104,3 +111,11 @@ def test_a_lenient_judge_cannot_approve_an_invented_figure() -> None:
         checks=[lambda claim, evidence: True],
     )
     assert not v.ok
+
+
+def test_the_quoted_source_sentence() -> None:
+    passages = [Passage(text=REFUND[0].text, source="https://example.com/policy")]
+    v = verify("You can get a refund within 30 days [1].", passages, citation_style="numeric")
+    (quote,) = quotes(v.claims[0], passages)
+    assert quote.text == "Customers may request a refund within 30 days of purchase."
+    assert quote.url.startswith("https://example.com/policy#:~:text=Customers%20may")

@@ -243,6 +243,32 @@ the refusal to show after them. If a partial answer must never be seen,
 use `verify` on the whole answer, or replace the shown text with
 `stream.verdict.safe_text()`.
 
+## Show the source sentence
+
+"Source: document 3" leaves the reader to search it. `quotes` finds the sentence
+behind each claim, with its offsets, so you can highlight it (citebound 0.6.0
+and later):
+
+```python
+from citebound import quotes
+
+for claim in verdict.claims:
+    for quote in quotes(claim, passages):
+        quote.text                 # "Customers may request a refund within 30 days of purchase."
+        quote.start, quote.end     # where it is in the passage's text
+        quote.match                # 0.0 to 1.0
+        quote.url                  # opens the source page at this sentence, highlighted
+```
+
+`url` is set when the passage's `source` is a web address. It is an ordinary
+link that current browsers scroll to and highlight.
+
+`match` is the share of the claim's words found in the quote. Use it to tell a
+close quote from a loose one. On [SciFact](benchmark/quotes/run.py), 773 reworded scientific claims whose
+evidence experts marked by hand, the quote is a marked sentence 54% of the time,
+70% where `match` is at least 0.5, and 21% for a sentence picked at random. An
+answer that follows its source closely is an easier case.
+
 ## Provenance a reader can check
 
 Give a passage its span and the source file's checksum, and it gets a hash
@@ -279,7 +305,7 @@ verify(answer, passages, question="", *, citation_style="tag",
 `supported_by`, `unsupported_numbers`), `stripped_ratio`, `cited_ids`,
 `repaired_citations`, `refusal`, `is_refusal`, `passed`, `stripped`, `safe_text()`.
 
-Also exported: `VerifiedStream`, `Passage`, `passages_from_texts`, `from_langchain`,
+Also exported: `VerifiedStream`, `quotes`, `Quote`, `Passage`, `passages_from_texts`, `from_langchain`,
 `from_llamaindex`, `provenance_hash`, `check_provenance`, `document_sha256`,
 `normalize_citations`, `strip_citations`, `RefusalReason`, `refusal_text`,
 `is_refusal`, `names_in_evidence`, `unseen_names`.

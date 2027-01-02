@@ -23,6 +23,7 @@ from .grounding import (
 from .names import names_in_evidence, unseen_names
 from .passages import Passage, from_langchain, from_llamaindex, passages_from_texts
 from .provenance import HASH_RECIPE, check_provenance, document_sha256, provenance_hash
+from .quoting import Quote, quotes
 from .refusal import REFUSAL_SENTINEL, RefusalReason, is_refusal, refusal_text
 from .streaming import VerifiedStream
 
@@ -38,6 +39,7 @@ __all__ = [
     "Claim",
     "ClaimStatus",
     "Passage",
+    "Quote",
     "RefusalReason",
     "Verdict",
     "VerifiedStream",
@@ -51,6 +53,7 @@ __all__ = [
     "normalize_citations",
     "passages_from_texts",
     "provenance_hash",
+    "quotes",
     "refusal_text",
     "strip_citations",
     "unseen_names",
