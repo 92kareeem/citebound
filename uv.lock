@@ -211,10 +211,14 @@ wheels = [
 
 [[package]]
 name = "citebound"
-version = "0.3.0"
+version = "0.4.0"
 source = { editable = "packages/citebound" }
 
 [package.optional-dependencies]
+detector = [
+    { name = "torch" },
+    { name = "transformers" },
+]
 dev = [
     { name = "mypy" },
     { name = "pytest" },
@@ -226,8 +230,10 @@ requires-dist = [
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.13" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.8" },
+    { name = "torch", marker = "extra == 'detector'", specifier = ">=2.4" },
+    { name = "transformers", marker = "extra == 'detector'", specifier = ">=5" },
 ]
-provides-extras = ["dev"]
+provides-extras = ["detector", "dev"]
 
 [[package]]
 name = "citebound-mcp"

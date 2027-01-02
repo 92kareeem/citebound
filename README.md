@@ -386,7 +386,7 @@ Both run in under a second, with no model and no network. In CI, each individual
 | Negation flipped | 200 | 2% | 48% | 11% | 16% | **56%** |
 | Name from elsewhere in the source | 200 | 0% | 3% | 11% | 20% | **51%** |
 
-On figures and units Citebound matches or beats every detector here without a model (its lead over UltraBERT on units is within chance). It misses flipped negations and misplaced names, which a good detector catches, so run both. We chose the kinds of error, and on natural hallucinations as a whole LettuceDetect is the better detector. [All tools, intervals and limits →](packages/citebound/benchmark/edits/README.md)
+On figures and units Citebound matches or beats every detector here without a model (its lead over UltraBERT on units is within chance). It misses flipped negations and misplaced names, which a good detector catches, so run both: [`pip install "citebound[detector]"`](packages/citebound#add-a-trained-detector) adds one. We chose the kinds of error, and on natural hallucinations as a whole LettuceDetect is the better detector. [All tools, intervals and limits →](packages/citebound/benchmark/edits/README.md)
 
 [Benchmark method, limits and label disagreements →](packages/citebound/benchmark/README.md)
 

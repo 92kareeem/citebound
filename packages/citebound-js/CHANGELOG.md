@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.1
+
+Verdicts match the Python library `citebound` 0.4.0.
 
 - The 19 in "COVID-19" is no longer read as a figure. A source that says only
   "COVID" now supports a sentence that says "COVID-19", and a source that
