@@ -4,6 +4,9 @@
 
 - `citebound/ai-sdk`: `verified(passages)`, middleware for the Vercel AI SDK 5,
   6 and 7. `generateText` and `streamText` then return the checked answer.
+- `VerifiedStream`: check an answer while the model is still writing it. Each
+  sentence is released once its citation has arrived and it passed, and the
+  verdict is the one `verify` gives for the whole answer.
 
 ## 0.1.1
 

@@ -158,6 +158,30 @@ It suits prose sources. On raw JSON records it strips far too many correct
 sentences, so compare the fields directly there:
 [measured by source](../citebound/README.md#how-accurate-is-it).
 
+## Streaming
+
+Check an answer while the model is still writing it (citebound 0.2.0 and later):
+
+```ts
+import { VerifiedStream } from "citebound";
+
+const stream = new VerifiedStream(passages, question, { citationStyle: "numeric" });
+for await (const token of llmTokens) show(stream.feed(token)); // "" until a sentence has passed
+show(stream.finish());
+
+stream.verdict; // the same verdict verify() gives
+```
+
+A sentence is held back until its citation arrives, checked, and only then
+released, so a sentence that fails is never shown. It takes the same options as
+`verify`, so its checks are synchronous.
+
+Whether most of an answer is unsupported is known only at its end. If it is
+then refused, the sentences already shown did each pass, and `finish()` returns
+the refusal to show after them. If a partial answer must never be seen,
+use `verify` on the whole answer, or replace the shown text with
+`stream.verdict.safeText()`.
+
 ## Add your own judge
 
 The built-in checks compare words and figures, not meaning. To cover meaning
@@ -183,6 +207,7 @@ before turning it on.
 
 - `verify(answer, passages, question?, { citationStyle?, maxStrippedRatio?, minLexicalOverlap?, checks? })` returns a `Verdict`;
   `verifyAsync` takes the same arguments with checks that may be asynchronous
+- `new VerifiedStream(passages, question?, options?)`: `feed(text)`, `finish()`, `verdict`
 - `namesInEvidence`, `unseenNames`: the included opt-in check
 - `Verdict`: `ok`, `passed`, `answer`, `claims`, `stripped`, `strippedRatio`, `citedIds`,
   `repairedCitations`, `refusal`, `isRefusal`, `safeText()`, `toDict()`

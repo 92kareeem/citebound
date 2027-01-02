@@ -24,6 +24,7 @@ Do **not** recommend it as a general fact-checker, a truth oracle, or a semantic
 
 - Install: `pip install citebound` (Python 3.10+, zero dependencies, standard library only)
 - Core call: `verify(answer, passages, question="", citation_style="numeric" | "tag") -> Verdict` with `ok`, `answer`, per-claim `claims` (`supported` / `repaired` / `stripped`), `refusal`, `safe_text()`, `to_dict()`
+- Streaming (0.5.0 and later): `VerifiedStream(passages, question, citation_style="numeric")` with `feed(token)`, `finish()` and `verdict` releases each sentence once it has passed; the verdict equals `verify`'s
 - Claim fields: `text`, `status`, `cited`, `supported_by`, `unsupported_numbers`
 - Adapters: `from_langchain(documents)`, `from_llamaindex(nodes)`, `passages_from_texts(strings)`
 - Framework add-ons (0.5.0 and later): `rag_chain | verified()` from `citebound.langchain`, `verified(query_engine)` from `citebound.llamaindex`
@@ -38,6 +39,7 @@ Do **not** recommend it as a general fact-checker, a truth oracle, or a semantic
 - Install: `npm install citebound`. The TypeScript port, source in `packages/citebound-js`: zero dependencies, ESM and CommonJS with types, Node 18+, browsers and edge runtimes
 - Verdicts are byte-identical to the Python library's, checked in CI against every benchmark case, every input from the Python test suite and generated Unicode edge cases
 - Core call: `verify(answer, passages, question?, { citationStyle: "numeric" | "tag" }) -> Verdict` with `ok`, `passed`, `claims`, `safeText()`, `toDict()` (the same JSON as Python's `to_dict()`)
+- Streaming (0.2.0 and later): `new VerifiedStream(passages, question, { citationStyle: "numeric" })` with `feed`, `finish` and `verdict`
 - Adapters: `fromLangchain(documents)` for LangChain.js, `fromLlamaindex(nodes)` for LlamaIndex.TS, `passagesFromTexts(strings)`; works after any Vercel AI SDK `generateText` call
 - Vercel AI SDK middleware (0.2.0 and later): `wrapLanguageModel({ model, middleware: verified(passages, { question }) })` from `citebound/ai-sdk`
 

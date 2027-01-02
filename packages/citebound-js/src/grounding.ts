@@ -344,7 +344,7 @@ function isEvidenceCommentary(sentence: string): boolean {
 }
 
 /** Pair each GROUP of consecutive citation tags with the text before it. */
-function citedUnits(answer: string): Array<[string, string[]]> {
+export function citedUnits(answer: string): Array<[string, string[]]> {
   const units: Array<[string, string[]]> = [];
   let pos = 0;
   for (const m of answer.matchAll(CITATION_RE)) {
@@ -514,93 +514,149 @@ export function verify(
   question = "",
   options: VerifyOptions = {},
 ): Verdict {
-  // Only an omitted option takes the default. An explicit null is a caller
-  // mistake and is rejected like any other invalid value, as in Python.
-  const citationStyle = options.citationStyle === undefined ? "tag" : options.citationStyle;
-  if (citationStyle !== "tag" && citationStyle !== "numeric") {
-    throw new RangeError("citation_style must be 'tag' or 'numeric'");
+  const gate = new Gate(passages, question, options);
+  const text = gate.withTags(answer);
+  if (isRefusal(text)) return refused();
+  for (const [prose, tagIds] of citedUnits(text)) gate.add(prose, tagIds);
+  return gate.verdict();
+}
+
+/**
+ * One answer's checking in progress: cited units go in, a verdict comes out.
+ *
+ * `verify` hands it a whole answer and `VerifiedStream` hands it one that is
+ * still being written, so the two cannot disagree.
+ */
+export class Gate {
+  readonly #opt: Options;
+  readonly #checks: readonly Check[];
+  readonly #numeric: boolean;
+  readonly #passages: readonly Passage[];
+  readonly #ids: readonly string[];
+  readonly #position: ReadonlyMap<string, number>;
+  readonly #polarityGuard = new PolarityGuard();
+  readonly #unitGuard = new UnitGuard();
+  readonly #claims: Claim[] = [];
+  readonly #kept: string[] = [];
+  readonly #citedIds: string[] = [];
+  #stripped = 0;
+  #repaired = 0;
+  #total = 0;
+
+  constructor(
+    passages: ReadonlyArray<Passage | PassageInit>,
+    question: string,
+    options: VerifyOptions,
+  ) {
+    // Only an omitted option takes the default. An explicit null is a caller
+    // mistake and is rejected like any other invalid value, as in Python.
+    const citationStyle = options.citationStyle === undefined ? "tag" : options.citationStyle;
+    if (citationStyle !== "tag" && citationStyle !== "numeric") {
+      throw new RangeError("citation_style must be 'tag' or 'numeric'");
+    }
+    this.#numeric = citationStyle === "numeric";
+    this.#opt = {
+      maxStrippedRatio: checkThreshold(
+        "max_stripped_ratio",
+        options.maxStrippedRatio === undefined ? MAX_STRIPPED_RATIO : options.maxStrippedRatio,
+      ),
+      minLexicalOverlap: checkThreshold(
+        "min_lexical_overlap",
+        options.minLexicalOverlap === undefined ? MIN_LEXICAL_OVERLAP : options.minLexicalOverlap,
+      ),
+      questionNumbers: stated(question),
+      read: evidenceReader(),
+    };
+    this.#checks = options.checks ?? [];
+    this.#passages = withIds(passages);
+    this.#ids = this.#passages.map((p) => p.id);
+    this.#position = new Map(this.#ids.map((id, i) => [id, i] as const));
   }
-  const opt: Options = {
-    maxStrippedRatio: checkThreshold(
-      "max_stripped_ratio",
-      options.maxStrippedRatio === undefined ? MAX_STRIPPED_RATIO : options.maxStrippedRatio,
-    ),
-    minLexicalOverlap: checkThreshold(
-      "min_lexical_overlap",
-      options.minLexicalOverlap === undefined ? MIN_LEXICAL_OVERLAP : options.minLexicalOverlap,
-    ),
-    questionNumbers: stated(question),
-    read: evidenceReader(),
-  };
-  const checks = options.checks ?? [];
-  const retrieved = withIds(passages);
-  const ids = retrieved.map((p) => p.id);
-  const position = new Map(ids.map((id, i) => [id, i] as const));
 
-  let text = normalizeCitations(answer);
-  if (citationStyle === "numeric") text = numericToTags(text, ids);
-
-  if (isRefusal(text)) {
-    return new Verdict(true, "", [], 0, [], 0, RefusalReason.INSUFFICIENT_EVIDENCE, true);
+  /** The answer with every citation as `[chunk:<passage id>]`. */
+  withTags(answer: string): string {
+    const text = normalizeCitations(answer);
+    return this.#numeric ? numericToTags(text, this.#ids) : text;
   }
 
-  const byId = new Map(retrieved.map((p) => [p.id, p] as const));
-  const units = citedUnits(text);
-  if (!units.length) return failed([], 1); // no parseable citations: fail closed
+  /** Check the sentences before one citation group. Returns the ones kept, re-cited. */
+  add(prose: string, tagIds: readonly string[]): string[] {
+    const before = this.#kept.length;
+    this.#check(prose, tagIds);
+    return this.#kept.slice(before);
+  }
 
-  const claims: Claim[] = [];
-  const kept: string[] = [];
-  const citedIds: string[] = [];
-  let stripped = 0;
-  let repaired = 0;
-  let total = 0;
-  const polarityGuard = new PolarityGuard();
-  const unitGuard = new UnitGuard();
+  verdict(): Verdict {
+    // No citations, or nothing but lead-ins, pleasantries and passage
+    // references: no claim was made that anything stands behind. Fail closed.
+    if (this.#total === 0) return failed(this.#claims, 1);
+    const ratio = this.#stripped / this.#total;
+    const ok = this.#kept.length > 0 && ratio <= this.#opt.maxStrippedRatio;
+    return new Verdict(
+      ok,
+      // A failed verdict carries no text: handing back a partial answer the
+      // gate just judged untrustworthy invites a caller to ship it.
+      ok ? `${this.#kept.join(". ")}.` : "",
+      [...this.#claims],
+      ratio,
+      [...this.#citedIds],
+      this.#repaired,
+      ok ? null : RefusalReason.UNVERIFIABLE_ANSWER,
+    );
+  }
 
-  const remember = (pid: string) => {
-    if (!citedIds.includes(pid)) citedIds.push(pid);
-  };
-  const acceptAsCommentary = (sentence: string, tagIds: string[], cited: Passage[]) => {
-    // Kept with whatever it was cited with, never verified against content.
-    total += 1;
-    const tags = cited.map((p) => `[chunk:${p.id}]`).join(" ");
-    kept.push(rstrip(`${sentence} ${tags}`));
-    claims.push(claim(sentence, ClaimStatus.SUPPORTED, tagIds, cited.map((p) => p.id)));
-    cited.forEach((p) => remember(p.id));
-  };
+  #keep(
+    text: string,
+    prose: string,
+    status: ClaimStatus,
+    tagIds: readonly string[],
+    support: readonly Passage[],
+  ): void {
+    const ids = support.map((p) => p.id);
+    const cited = rstrip(`${prose} ${ids.map((id) => `[chunk:${id}]`).join(" ")}`);
+    this.#kept.push(this.#numeric ? tagsToNumeric(cited, this.#ids) : cited);
+    this.#claims.push(claim(text, status, tagIds, ids));
+    for (const id of ids) if (!this.#citedIds.includes(id)) this.#citedIds.push(id);
+  }
 
-  for (const [prose, tagIds] of units) {
+  #check(prose: string, tagIds: readonly string[]): void {
+    const opt = this.#opt;
+    const checks = this.#checks;
     // Tags naming passages that were never retrieved cannot support anything.
-    const cited = tagIds.flatMap((i) => (byId.has(i) ? [byId.get(i)!] : []));
+    const cited = tagIds.flatMap((id) => {
+      const at = this.#position.get(id);
+      return at === undefined ? [] : [this.#passages[at]!];
+    });
     const found = sentences(prose);
     if (!found.length) {
       const candidate = strip(prose, " .,;:\n\t");
       if (isEvidenceCommentary(candidate)) {
-        acceptAsCommentary(candidate, tagIds, cited);
-        continue;
+        this.#acceptCommentary(candidate, tagIds, cited);
+        return;
       }
-      total += 1;
-      stripped += 1; // degenerate: tags with nothing to stand behind
-      claims.push(claim(candidate, ClaimStatus.STRIPPED, tagIds, []));
-      continue;
+      this.#total += 1;
+      this.#stripped += 1; // degenerate: tags with nothing to stand behind
+      this.#claims.push(claim(candidate, ClaimStatus.STRIPPED, tagIds, []));
+      return;
     }
 
     for (const raw of found) {
       const sentence = withoutChunkRefs(raw);
       if (isEvidenceCommentary(sentence)) {
-        acceptAsCommentary(strip(rstrip(sentence, ".")), tagIds, cited);
+        this.#acceptCommentary(strip(rstrip(sentence, ".")), tagIds, cited);
         continue;
       }
       if (assertsNothing(sentence)) {
         continue; // not a claim; counts neither for nor against
       }
-      total += 1;
+      this.#total += 1;
       const plain = sentence.replace(LIST_MARKER_RE, "");
       const terms = claimTerms(sentence);
       const polarity = statement(plain);
       const quoted = figures(plain);
       const numbers = needed(plain, quoted);
-      const allowed = (p: Passage) => polarityGuard.allows(polarity, p) && unitGuard.allows(quoted, p);
+      const allowed = (p: Passage) =>
+        this.#polarityGuard.allows(polarity, p) && this.#unitGuard.allows(quoted, p);
       const eligible = cited.filter(allowed);
       let support = minimalSupport(terms, numbers, eligible, opt);
       if (support !== null && !passes(sentence, support, checks)) {
@@ -613,52 +669,36 @@ export function verify(
       if (support === null) {
         // Before stripping, look for a retrieved passage that does support
         // it, and re-point the citation so clicking it lands on the claim.
-        const best = bestSupporting(
-          terms,
-          numbers,
-          retrieved.filter(allowed),
-          opt,
-          sentence,
-          checks,
-        );
+        const candidates = this.#passages.filter(allowed);
+        const best = bestSupporting(terms, numbers, candidates, opt, sentence, checks);
         if (best === null) {
-          stripped += 1;
+          this.#stripped += 1;
           const unmet = missing(numbers, opt.questionNumbers, ...cited.map((p) => opt.read(p)[1]));
           const absent = [...new Set(unmet.map((n) => n.value))].sort(compareCodePoints);
-          claims.push(claim(sentence, ClaimStatus.STRIPPED, tagIds, [], absent));
+          this.#claims.push(claim(sentence, ClaimStatus.STRIPPED, tagIds, [], absent));
           continue;
         }
         support = [best];
         status = ClaimStatus.REPAIRED;
-        repaired += 1;
+        this.#repaired += 1;
       }
 
       // Retrieval order, so "[1][2]" never comes out as "[2][1]".
-      support.sort((a, b) => position.get(a.id)! - position.get(b.id)!);
-      const tags = support.map((p) => `[chunk:${p.id}]`).join(" ");
-      kept.push(`${strip(rstrip(sentence, "."))} ${tags}`);
-      claims.push(claim(sentence, status, tagIds, support.map((p) => p.id)));
-      support.forEach((p) => remember(p.id));
+      support.sort((a, b) => this.#position.get(a.id)! - this.#position.get(b.id)!);
+      this.#keep(sentence, strip(rstrip(sentence, ".")), status, tagIds, support);
     }
   }
 
-  if (total === 0) return failed(claims, 1); // nothing but lead-ins: fail closed
+  /** Kept with whatever it was cited with, never verified against content. */
+  #acceptCommentary(text: string, tagIds: readonly string[], cited: readonly Passage[]): void {
+    this.#total += 1;
+    this.#keep(text, text, ClaimStatus.SUPPORTED, tagIds, cited);
+  }
+}
 
-  const ratio = stripped / total;
-  let clean = kept.join(". ") + (kept.length ? "." : "");
-  if (citationStyle === "numeric") clean = tagsToNumeric(clean, ids);
-  const ok = kept.length > 0 && ratio <= opt.maxStrippedRatio;
-  return new Verdict(
-    ok,
-    // A failed verdict carries no text: handing back a partial answer the
-    // gate just judged untrustworthy invites a caller to ship it.
-    ok ? clean : "",
-    claims,
-    ratio,
-    citedIds,
-    repaired,
-    ok ? null : RefusalReason.UNVERIFIABLE_ANSWER,
-  );
+/** The model itself said the evidence was insufficient. */
+export function refused(): Verdict {
+  return new Verdict(true, "", [], 0, [], 0, RefusalReason.INSUFFICIENT_EVIDENCE, true);
 }
 
 /**

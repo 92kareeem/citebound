@@ -18,6 +18,7 @@ import {
   stripCitations,
   tagsToNumeric,
   unseenNames,
+  VerifiedStream,
   verify,
   type VerifyOptions,
 } from "../src/index.js";
@@ -100,6 +101,30 @@ describe("parity with the Python library", () => {
       expect(canonical(actual)).toBe(canonical(record.output)); // and key order
     },
   );
+
+  it("reaches every verdict when the answer arrives in pieces", () => {
+    const sizes = [1, 2, 4, 7, 25, 90];
+    records
+      .filter((r) => r.kind === "verify" && r.error === undefined)
+      .forEach((record, n) => {
+        const i = record.input;
+        const answer = i.answer as string;
+        const passages = (i.passages as Json[]).map(passage);
+        const stream = new VerifiedStream(passages, i.question as string, options(i.options as Json));
+        const size = sizes[n % sizes.length]!;
+        let shown = "";
+        for (let at = 0; at < answer.length; at += size) {
+          shown += stream.feed(answer.slice(at, at + size));
+        }
+        const last = stream.finish();
+        const verdict = stream.verdict.toDict();
+        expect(canonical(verdict), record.source).toBe(canonical(record.output));
+        const expected = verdict.passed
+          ? verdict.answer
+          : shown + (shown && "\n\n") + verdict.safe_text;
+        expect(shown + last, record.source).toBe(expected);
+      });
+  });
 
   it.each(records.filter((r) => r.kind === "text").map((r) => [r.source, r] as const))(
     "citation helpers %s",

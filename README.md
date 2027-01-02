@@ -268,6 +268,22 @@ passages = [
 
 A `Passage` needs only `text`. `section` (a heading path) is counted as evidence, and `source` and `page` are carried into the verdict for display.
 
+### Streaming: show sentences as they pass
+
+With 0.5.0 and later you can check an answer while the model is still writing it:
+
+```python
+from citebound import VerifiedStream
+
+stream = VerifiedStream(passages, question, citation_style="numeric")
+for token in llm_tokens:
+    show(stream.feed(token))                      # "" until a sentence has passed
+show(stream.finish())
+stream.verdict                                    # the same verdict verify() gives
+```
+
+Each sentence is held back until its citation arrives and it passes, so a sentence that fails is never shown. [What happens if the answer is refused at the end](packages/citebound#streaming), and [the same in JavaScript](packages/citebound-js#streaming).
+
 ### The prompt: make answers checkable
 
 Citebound can only verify what's cited. Add this to any answer-from-documents step:
@@ -469,7 +485,7 @@ verify(answer, passages, question="", *, citation_style="tag",
 | `"numeric"` | `[1]`, `[2, 3]`, `[1][2]` | 1-based position in `passages` |
 | `"tag"` (default) | `[chunk:<id>]` | `Passage.id` |
 
-**Other exports:** `names_in_evidence`, `unseen_names`, `Passage`, `passages_from_texts`, `from_langchain`, `from_llamaindex`, `provenance_hash`, `check_provenance`, `document_sha256`, `normalize_citations`, `strip_citations`, `RefusalReason`, `refusal_text`, `is_refusal`.
+**Other exports:** `VerifiedStream`, `names_in_evidence`, `unseen_names`, `Passage`, `passages_from_texts`, `from_langchain`, `from_llamaindex`, `provenance_hash`, `check_provenance`, `document_sha256`, `normalize_citations`, `strip_citations`, `RefusalReason`, `refusal_text`, `is_refusal`.
 
 ### Provenance a reader can verify
 
