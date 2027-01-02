@@ -89,6 +89,15 @@ def main() -> int:
         check(statuses == ["supported", "repaired", "stripped"], f"example 1 statuses {statuses}")
         check(page.locator("#verdict").get_attribute("class") == "verdict ok", "example 1 verdict card is green")
         check(page.locator(".claim.stripped").count() == 1, "example 1 renders one stripped row")
+        marks = page.locator(".quote mark").all_inner_texts()
+        check(
+            marks
+            == [
+                "Customers may request a refund within 30 days of purchase.",
+                "Refund requests above 500 USD require manager approval.",
+            ],
+            f"example 1 highlights the sentence behind each kept claim {marks}",
+        )
         check("2 business days" not in page.locator("#safe-text").inner_text(), "example 1 safe text drops the fabrication")
 
         # Example 2: refused, draft not shown.

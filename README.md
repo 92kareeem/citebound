@@ -284,6 +284,20 @@ stream.verdict                                    # the same verdict verify() gi
 
 Each sentence is held back until its citation arrives and it passes, so a sentence that fails is never shown. [What happens if the answer is refused at the end](packages/citebound#streaming), and [the same in JavaScript](packages/citebound-js#streaming).
 
+### Show the exact source sentence
+
+With 0.6.0 and later, `quotes` finds the sentence behind each claim. Highlight it, or link to it: `quote.url` opens the source web page scrolled to that sentence.
+
+```python
+from citebound import quotes
+
+for claim in v.claims:
+    for quote in quotes(claim, passages):
+        print(claim.text, "->", quote.text, quote.url)
+```
+
+[How often it is the sentence an expert would pick](packages/citebound#show-the-source-sentence), and [the same in JavaScript](packages/citebound-js#show-the-source-sentence).
+
 ### The prompt: make answers checkable
 
 Citebound can only verify what's cited. Add this to any answer-from-documents step:
@@ -485,7 +499,7 @@ verify(answer, passages, question="", *, citation_style="tag",
 | `"numeric"` | `[1]`, `[2, 3]`, `[1][2]` | 1-based position in `passages` |
 | `"tag"` (default) | `[chunk:<id>]` | `Passage.id` |
 
-**Other exports:** `VerifiedStream`, `names_in_evidence`, `unseen_names`, `Passage`, `passages_from_texts`, `from_langchain`, `from_llamaindex`, `provenance_hash`, `check_provenance`, `document_sha256`, `normalize_citations`, `strip_citations`, `RefusalReason`, `refusal_text`, `is_refusal`.
+**Other exports:** `VerifiedStream`, `quotes`, `names_in_evidence`, `unseen_names`, `Passage`, `passages_from_texts`, `from_langchain`, `from_llamaindex`, `provenance_hash`, `check_provenance`, `document_sha256`, `normalize_citations`, `strip_citations`, `RefusalReason`, `refusal_text`, `is_refusal`.
 
 ### Provenance a reader can verify
 
@@ -507,6 +521,9 @@ Ask the model to cite passages as `[1]`, `[2]`, then pass the answer and the ret
 
 ### How do I check that an LLM's citations are correct?
 Use the same call. A citation is valid only if the passage it points at supports the sentence. If another retrieved passage supports it instead, the citation is rewritten (`v.repaired_citations` counts these). A citation to a passage that was never retrieved (`[9]` when there are three) is never trusted.
+
+### How do I highlight the sentence in the source that supports an answer?
+Call `quotes(claim, passages)` on each claim of the verdict. It returns the supporting sentence with its character offsets, a match score, and a link that opens the source web page at that sentence.
 
 ### How do I stop my LLM from making up numbers?
 Prompts reduce invented numbers but don't prevent them. `verify()` removes any sentence containing a figure (`30 days`, `$1,200`, `4.5%`) that isn't in the retrieved text, and refuses the whole answer if too much has to go. Numbers the user typed in the question are allowed.

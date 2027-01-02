@@ -15,6 +15,7 @@ import {
   normalizeCitations,
   numericToTags,
   Passage,
+  quotes,
   stripCitations,
   tagsToNumeric,
   unseenNames,
@@ -23,7 +24,7 @@ import {
   type VerifyOptions,
 } from "../src/index.js";
 import { scan, stated } from "../src/numbers.js";
-import { compareCodePoints } from "../src/py.js";
+import { compareCodePoints, pyLen } from "../src/py.js";
 import { ENGLISH, OTHER_LANGUAGES } from "../src/stopwords.js";
 
 type Json = Record<string, unknown>;
@@ -32,6 +33,8 @@ interface GoldenRecord {
   source: string;
   input: Json;
   output?: Json | string[];
+  /** For each claim of the verdict. Offsets count code points, as Python does. */
+  quotes?: Json[][];
   error?: string;
 }
 
@@ -101,6 +104,24 @@ describe("parity with the Python library", () => {
       expect(canonical(actual)).toBe(canonical(record.output)); // and key order
     },
   );
+
+  it("quotes the same sentences", () => {
+    for (const record of records.filter((r) => r.quotes !== undefined)) {
+      const i = record.input;
+      const passages = (i.passages as Json[]).map(passage);
+      const byId = new Map(passages.map((p, n) => [p.id || `p${n + 1}`, p.text]));
+      const verdict = verify(i.answer as string, passages, i.question as string, options(i.options as Json));
+      const shown = verdict.claims.map((claim) =>
+        quotes(claim, passages).map((q) => {
+          const text = byId.get(q.passageId)!;
+          expect(text.slice(q.start, q.end)).toBe(q.text);
+          const [start, end] = [q.start, q.end].map((at) => pyLen(text.slice(0, at)));
+          return { passage_id: q.passageId, text: q.text, start, end, match: q.match, url: q.url };
+        }),
+      );
+      expect(shown, record.source).toEqual(record.quotes);
+    }
+  });
 
   it("reaches every verdict when the answer arrives in pieces", () => {
     const sizes = [1, 2, 4, 7, 25, 90];

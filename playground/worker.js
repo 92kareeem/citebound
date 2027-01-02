@@ -5,13 +5,36 @@
 // the Python verdicts against it, and test_playground.py compares the two in
 // a real browser).
 
-import { passagesFromTexts, verify, VERSION } from "./lib/index.js";
+import { passagesFromTexts, quotes, verify, VERSION } from "./lib/index.js";
+
+const CONTEXT = 70; // characters of the passage shown on each side of a quote
 
 function run(p) {
-  return verify(p.answer, passagesFromTexts(p.passages), p.question || "", {
+  const passages = passagesFromTexts(p.passages);
+  const verdict = verify(p.answer, passages, p.question || "", {
     citationStyle: p.style || "numeric",
     maxStrippedRatio: Number(p.max_stripped ?? 0.5),
-  }).toDict();
+  });
+  const textOf = new Map(passages.map((passage) => [passage.id, passage.text]));
+  const shown = verdict.claims.map((claim) =>
+    quotes(claim, passages).map((quote) => ({
+      passageId: quote.passageId,
+      text: quote.text,
+      match: quote.match,
+      ...around(textOf.get(quote.passageId), quote),
+    })),
+  );
+  return { verdict: verdict.toDict(), quotes: shown };
+}
+
+/** The passage on each side of a quote, cut at a space. */
+function around(text, { start, end }) {
+  const from = start > CONTEXT ? text.indexOf(" ", start - CONTEXT) : 0;
+  const to = end + CONTEXT < text.length ? text.lastIndexOf(" ", end + CONTEXT) : text.length;
+  return {
+    before: from < 0 || from >= start ? "" : (from ? "…" : "") + text.slice(from, start),
+    after: to <= end ? "" : text.slice(end, to) + (to < text.length ? " …" : ""),
+  };
 }
 
 self.onmessage = (event) => {
@@ -20,7 +43,7 @@ self.onmessage = (event) => {
     if (msg.type === "init") {
       self.postMessage({ type: "ready", packageVersion: VERSION });
     } else if (msg.type === "verify") {
-      self.postMessage({ type: "result", id: msg.id, verdict: run(msg.payload) });
+      self.postMessage({ type: "result", id: msg.id, ...run(msg.payload) });
     }
   } catch (err) {
     const message = err && err.message ? err.message : String(err);

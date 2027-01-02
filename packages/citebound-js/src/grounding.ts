@@ -54,12 +54,12 @@ export const MIN_WORDS_PER_SENTENCE = 2;
 
 // Markdown list markers, stripped before numbers are extracted, so "1. The
 // window is 30 days" is not read as a claim about the number one.
-const LIST_MARKER_RE = new RegExp(`^[${S}]*(?:[-*+]|[${D}]+[.)])[${S}]+`, "u");
+export const LIST_MARKER_RE = new RegExp(`^[${S}]*(?:[-*+]|[${D}]+[.)])[${S}]+`, "u");
 // What may sit between two tags for them to be one group.
 const BETWEEN_TAGS_RE = new RegExp(`^[${S}.,;:]*${END}`, "u");
 // A sentence ends at terminal punctuation followed by whitespace, or at a
 // line break (list items and table rows are claims in their own right).
-const SENTENCE_SPLIT_RE = new RegExp(`(?<=[.!?])[${S}]+|\\n+`, "u");
+export const SENTENCE_SPLIT_RE = new RegExp(`(?<=[.!?])[${S}]+|\\n+`, "u");
 // A passage id written INTO the prose: "the table in chunk a63a..._p0_s27_c0".
 const CHUNK_REF_RE = new RegExp(
   `(?:${B}chunks?[${S}]*)?[${W}-]*_(?:p[${D}]+_)?s[${D}]+_c[${D}]+${B}|(?<![${W}])_c[${D}]+${B}`,
@@ -279,7 +279,7 @@ function evidenceReader(): (passage: Passage) => Evidence {
 
 // ------------------------------------------------------------------- helpers
 
-function contentTerms(text: string): Set<string> {
+export function contentTerms(text: string): Set<string> {
   const out = new Set<string>();
   for (const w of words(text)) {
     const lower = w.toLowerCase();
@@ -293,7 +293,7 @@ function contentTerms(text: string): Set<string> {
  * claim with more of another language's function words than English ones
  * loses those too; English claims lose only the English list.
  */
-function claimTerms(text: string): Set<string> {
+export function claimTerms(text: string): Set<string> {
   const found = words(text).map((w) => w.toLowerCase());
   let english = 0;
   let other = 0;
@@ -337,7 +337,7 @@ function assertsNothing(sentence: string): boolean {
 }
 
 /** A blanket admission of no answer, naming no specific topic. */
-function isEvidenceCommentary(sentence: string): boolean {
+export function isEvidenceCommentary(sentence: string): boolean {
   if (BARE_CITATION_RE.test(strip(sentence))) return true;
   if (HAS_DIGIT_RE.test(sentence)) return false;
   return EVIDENCE_COMMENTARY_RE.test(sentence);

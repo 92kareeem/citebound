@@ -44,6 +44,7 @@ export {
   passagesFromTexts,
 } from "./passages.js";
 export { checkProvenance, documentSha256, HASH_RECIPE, provenanceHash } from "./provenance.js";
+export { type Quote, quotes } from "./quoting.js";
 export { isRefusal, REFUSAL_SENTINEL, RefusalReason, refusalText } from "./refusal.js";
 export { VerifiedStream, VerifiedStreamAsync } from "./streaming.js";
 
