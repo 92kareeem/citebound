@@ -517,9 +517,14 @@ export function verify(
   const gate = new Gate(passages, question, options);
   const text = gate.withTags(answer);
   if (isRefusal(text)) return refused();
-  for (const [prose, tagIds] of citedUnits(text)) gate.add(prose, tagIds);
+  gate.accept(gate.judge(citedUnits(text), options.checks));
   return gate.verdict();
 }
+
+/** The sentences before one citation group, and the passage ids it names. */
+export type CitedUnit = readonly [prose: string, tagIds: readonly string[]];
+/** A claim, with its re-cited text if it is kept. */
+export type Judged = readonly [claim: Claim, text: string | null];
 
 /**
  * One answer's checking in progress: cited units go in, a verdict comes out.
@@ -529,24 +534,18 @@ export function verify(
  */
 export class Gate {
   readonly #opt: Options;
-  readonly #checks: readonly Check[];
   readonly #numeric: boolean;
   readonly #passages: readonly Passage[];
   readonly #ids: readonly string[];
   readonly #position: ReadonlyMap<string, number>;
   readonly #polarityGuard = new PolarityGuard();
   readonly #unitGuard = new UnitGuard();
-  readonly #claims: Claim[] = [];
-  readonly #kept: string[] = [];
-  readonly #citedIds: string[] = [];
-  #stripped = 0;
-  #repaired = 0;
-  #total = 0;
+  readonly #judged: Judged[] = [];
 
   constructor(
     passages: ReadonlyArray<Passage | PassageInit>,
     question: string,
-    options: VerifyOptions,
+    options: Omit<VerifyOptions, "checks">,
   ) {
     // Only an omitted option takes the default. An explicit null is a caller
     // mistake and is rejected like any other invalid value, as in Python.
@@ -567,7 +566,6 @@ export class Gate {
       questionNumbers: stated(question),
       read: evidenceReader(),
     };
-    this.#checks = options.checks ?? [];
     this.#passages = withIds(passages);
     this.#ids = this.#passages.map((p) => p.id);
     this.#position = new Map(this.#ids.map((id, i) => [id, i] as const));
@@ -579,49 +577,40 @@ export class Gate {
     return this.#numeric ? numericToTags(text, this.#ids) : text;
   }
 
-  /** Check the sentences before one citation group. Returns the ones kept, re-cited. */
-  add(prose: string, tagIds: readonly string[]): string[] {
-    const before = this.#kept.length;
-    this.#check(prose, tagIds);
-    return this.#kept.slice(before);
+  /** What becomes of each claim. Changes nothing, so it can be asked again. */
+  judge(units: readonly CitedUnit[], checks: readonly Check[] = []): Judged[] {
+    return units.flatMap(([prose, tagIds]) => this.#judgeUnit(prose, tagIds, checks));
+  }
+
+  /** Add judged claims to the verdict. Returns the texts kept. */
+  accept(judged: readonly Judged[]): string[] {
+    for (const one of judged) this.#judged.push(one);
+    return keptTexts(judged);
   }
 
   verdict(): Verdict {
+    const claims = this.#judged.map(([c]) => c);
     // No citations, or nothing but lead-ins, pleasantries and passage
     // references: no claim was made that anything stands behind. Fail closed.
-    if (this.#total === 0) return failed(this.#claims, 1);
-    const ratio = this.#stripped / this.#total;
-    const ok = this.#kept.length > 0 && ratio <= this.#opt.maxStrippedRatio;
+    if (!claims.length) return failed([], 1);
+    const kept = keptTexts(this.#judged);
+    const ratio = (claims.length - kept.length) / claims.length;
+    const ok = kept.length > 0 && ratio <= this.#opt.maxStrippedRatio;
     return new Verdict(
       ok,
       // A failed verdict carries no text: handing back a partial answer the
       // gate just judged untrustworthy invites a caller to ship it.
-      ok ? `${this.#kept.join(". ")}.` : "",
-      [...this.#claims],
+      ok ? `${kept.join(". ")}.` : "",
+      claims,
       ratio,
-      [...this.#citedIds],
-      this.#repaired,
+      [...new Set(claims.flatMap((c) => c.supportedBy))],
+      claims.filter((c) => c.status === ClaimStatus.REPAIRED).length,
       ok ? null : RefusalReason.UNVERIFIABLE_ANSWER,
     );
   }
 
-  #keep(
-    text: string,
-    prose: string,
-    status: ClaimStatus,
-    tagIds: readonly string[],
-    support: readonly Passage[],
-  ): void {
-    const ids = support.map((p) => p.id);
-    const cited = rstrip(`${prose} ${ids.map((id) => `[chunk:${id}]`).join(" ")}`);
-    this.#kept.push(this.#numeric ? tagsToNumeric(cited, this.#ids) : cited);
-    this.#claims.push(claim(text, status, tagIds, ids));
-    for (const id of ids) if (!this.#citedIds.includes(id)) this.#citedIds.push(id);
-  }
-
-  #check(prose: string, tagIds: readonly string[]): void {
+  #judgeUnit(prose: string, tagIds: readonly string[], checks: readonly Check[]): Judged[] {
     const opt = this.#opt;
-    const checks = this.#checks;
     // Tags naming passages that were never retrieved cannot support anything.
     const cited = tagIds.flatMap((id) => {
       const at = this.#position.get(id);
@@ -630,26 +619,21 @@ export class Gate {
     const found = sentences(prose);
     if (!found.length) {
       const candidate = strip(prose, " .,;:\n\t");
-      if (isEvidenceCommentary(candidate)) {
-        this.#acceptCommentary(candidate, tagIds, cited);
-        return;
-      }
-      this.#total += 1;
-      this.#stripped += 1; // degenerate: tags with nothing to stand behind
-      this.#claims.push(claim(candidate, ClaimStatus.STRIPPED, tagIds, []));
-      return;
+      if (isEvidenceCommentary(candidate)) return [this.#commentary(candidate, tagIds, cited)];
+      // degenerate: tags with nothing to stand behind
+      return [[claim(candidate, ClaimStatus.STRIPPED, tagIds, []), null]];
     }
 
+    const out: Judged[] = [];
     for (const raw of found) {
       const sentence = withoutChunkRefs(raw);
       if (isEvidenceCommentary(sentence)) {
-        this.#acceptCommentary(strip(rstrip(sentence, ".")), tagIds, cited);
+        out.push(this.#commentary(strip(rstrip(sentence, ".")), tagIds, cited));
         continue;
       }
       if (assertsNothing(sentence)) {
         continue; // not a claim; counts neither for nor against
       }
-      this.#total += 1;
       const plain = sentence.replace(LIST_MARKER_RE, "");
       const terms = claimTerms(sentence);
       const polarity = statement(plain);
@@ -672,28 +656,42 @@ export class Gate {
         const candidates = this.#passages.filter(allowed);
         const best = bestSupporting(terms, numbers, candidates, opt, sentence, checks);
         if (best === null) {
-          this.#stripped += 1;
           const unmet = missing(numbers, opt.questionNumbers, ...cited.map((p) => opt.read(p)[1]));
           const absent = [...new Set(unmet.map((n) => n.value))].sort(compareCodePoints);
-          this.#claims.push(claim(sentence, ClaimStatus.STRIPPED, tagIds, [], absent));
+          out.push([claim(sentence, ClaimStatus.STRIPPED, tagIds, [], absent), null]);
           continue;
         }
         support = [best];
         status = ClaimStatus.REPAIRED;
-        this.#repaired += 1;
       }
 
       // Retrieval order, so "[1][2]" never comes out as "[2][1]".
       support.sort((a, b) => this.#position.get(a.id)! - this.#position.get(b.id)!);
-      this.#keep(sentence, strip(rstrip(sentence, ".")), status, tagIds, support);
+      const ids = support.map((p) => p.id);
+      const text = this.#cite(strip(rstrip(sentence, ".")), ids);
+      out.push([claim(sentence, status, tagIds, ids), text]);
     }
+    return out;
   }
 
   /** Kept with whatever it was cited with, never verified against content. */
-  #acceptCommentary(text: string, tagIds: readonly string[], cited: readonly Passage[]): void {
-    this.#total += 1;
-    this.#keep(text, text, ClaimStatus.SUPPORTED, tagIds, cited);
+  #commentary(text: string, tagIds: readonly string[], cited: readonly Passage[]): Judged {
+    const ids = cited.map((p) => p.id);
+    return [claim(text, ClaimStatus.SUPPORTED, tagIds, ids), this.#cite(text, ids)];
   }
+
+  #cite(prose: string, ids: readonly string[]): string {
+    const cited = rstrip(`${prose} ${asTags(ids)}`);
+    return this.#numeric ? tagsToNumeric(cited, this.#ids) : cited;
+  }
+}
+
+function keptTexts(judged: readonly Judged[]): string[] {
+  return judged.flatMap(([, text]) => (text === null ? [] : [text]));
+}
+
+export function asTags(ids: readonly string[]): string {
+  return ids.map((id) => `[chunk:${id}]`).join(" ");
 }
 
 /** The model itself said the evidence was insufficient. */
@@ -711,21 +709,34 @@ export async function verifyAsync(
   question = "",
   options: VerifyAsyncOptions = {},
 ): Promise<Verdict> {
-  // Run the synchronous gate treating unanswered questions as passed, ask
-  // them all at once, and repeat until the gate has nothing new to ask. A
-  // rejection can raise a new question (is there another passage?), and there
-  // are finitely many, so this ends.
+  const gate = new Gate(passages, question, options);
+  const text = gate.withTags(answer);
+  if (isRefusal(text)) return refused();
+  const units = citedUnits(text);
+  gate.accept(await settle(options.checks, (checks) => gate.judge(units, checks)));
+  return gate.verdict();
+}
+
+/** Run code that takes synchronous checks with asynchronous ones. */
+export async function settle<T>(
+  asyncChecks: readonly AsyncCheck[] = [],
+  run: (checks: readonly Check[]) => T,
+): Promise<T> {
+  // Run treating unanswered questions as passed, ask them all at once, and
+  // repeat until there is nothing new to ask. A rejection can raise a new
+  // question (is there another passage?), and there are finitely many, so
+  // this ends.
   const answers = new Map<string, boolean>();
   for (;;) {
     const open = new Map<string, () => boolean | Promise<boolean>>();
-    const checks = (options.checks ?? []).map((check, i): Check => (claim, evidence) => {
+    const checks = asyncChecks.map((check, i): Check => (claim, evidence) => {
       const key = JSON.stringify([i, claim, evidence]);
       if (answers.has(key)) return answers.get(key)!;
       open.set(key, () => check(claim, evidence));
       return true;
     });
-    const verdict = verify(answer, passages, question, { ...options, checks });
-    if (!open.size) return verdict;
+    const result = run(checks);
+    if (!open.size) return result;
     await Promise.all([...open].map(async ([key, ask]) => answers.set(key, await ask())));
   }
 }

@@ -12,6 +12,7 @@ import { ignoreCase, S, W } from "./py.js";
 
 export const REFUSAL_SENTINEL = "INSUFFICIENT_CONTEXT";
 
+const WORD_RE = new RegExp(`[${W}]+`, "gu");
 const TAG_RE = new RegExp(`\\[(?:chunk:)?[${W}-]+\\]`, "gu");
 // [\s\W]: whitespace or anything that is not a word character.
 const DECOR = `[${S}]|[^${W}]`;
@@ -22,6 +23,11 @@ export function isRefusal(answer: string): boolean {
   // `(?:${DECOR})*` already consumes a final newline, so Python's `$` and
   // JavaScript's agree here.
   return SENTINEL_RE.test(answer.replace(TAG_RE, ""));
+}
+
+/** Can an answer that begins like this, up to a citation, still be the sentinel? */
+export function mayBeRefusal(beginning: string): boolean {
+  return (beginning.replace(TAG_RE, "").match(WORD_RE) ?? []).length < 2;
 }
 
 /** Why no answer was delivered, as something a UI or a log can act on. */

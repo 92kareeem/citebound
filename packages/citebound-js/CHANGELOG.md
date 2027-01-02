@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- `bySentence: true` in the AI SDK middleware: `streamText` then delivers each
+  sentence as soon as it has passed. Without it, the answer still arrives in
+  one piece.
+- `VerifiedStreamAsync`: `VerifiedStream` with checks that may be asynchronous,
+  such as an LLM judge.
+- `VerifiedStream` no longer rereads what it has already checked, so its cost
+  grows in step with the answer's length.
+
 ## 0.2.0
 
 Verdicts match the Python library `citebound` 0.5.0.

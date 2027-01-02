@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 
 import { generateText, stepCountIs, streamText, tool, wrapLanguageModel } from "ai";
 import * as mocks from "ai/test";
-import { verified } from "citebound/ai-sdk";
+import { verified, type VerifiedOptions } from "citebound/ai-sdk";
 import { z } from "zod";
 
 const PASSAGES = [
@@ -31,7 +31,9 @@ const usage = V2
   ? { inputTokens: 1, outputTokens: 1, totalTokens: 2 }
   : { inputTokens: { total: 1 }, outputTokens: { total: 1 } };
 
-function model(...drafts: Array<string | { callsTool: true; saying: string }>) {
+type Draft = string | { callsTool: true; saying: string };
+const model = (...drafts: Draft[]) => wrapped(drafts);
+function wrapped(drafts: Draft[], options: VerifiedOptions = {}) {
   let turn = 0;
   const next = () => {
     const d = drafts[turn++]!;
@@ -65,7 +67,7 @@ function model(...drafts: Array<string | { callsTool: true; saying: string }>) {
         };
       },
     }),
-    middleware: verified(PASSAGES, { question: "How do refunds work?" }),
+    middleware: verified(PASSAGES, { question: "How do refunds work?", ...options }),
   });
 }
 
@@ -85,6 +87,14 @@ for await (const chunk of streamed.textStream) chunks.push(chunk);
 assert.equal(chunks.join(""), FIXED);
 assert.equal(verdictOf({ providerMetadata: await streamed.providerMetadata }).ok, true);
 
+const live = streamText({ model: wrapped([DRAFT], { bySentence: true }), prompt: "q" });
+const sentences: string[] = [];
+for await (const chunk of live.textStream) sentences.push(chunk);
+assert.equal(sentences.length, 2);
+assert.equal(sentences.join(""), FIXED);
+assert.equal(await live.text, FIXED);
+assert.equal(verdictOf({ providerMetadata: await live.providerMetadata }).ok, true);
+
 const tools = {
   lookup: tool({ description: "d", inputSchema: z.object({}), execute: async () => "ok" }),
 };
@@ -97,5 +107,17 @@ const agent = await generateText({
 assert.equal(agent.steps.length, 2);
 assert.equal(agent.steps[0]!.text, "");
 assert.equal(agent.text, FIXED);
+
+// The sentence that passed before the tool call stays, and the text is well formed.
+const liveAgent = streamText({
+  model: wrapped([{ callsTool: true, saying: DRAFT }, DRAFT], { bySentence: true }),
+  prompt: "q",
+  tools,
+  stopWhen: stepCountIs(3),
+});
+await liveAgent.consumeStream();
+assert.equal((await liveAgent.steps).length, 2);
+assert.equal((await liveAgent.steps)[0]!.text, "Refunds are open for 30 days [1].");
+assert.equal(await liveAgent.text, FIXED);
 
 console.log("ai-sdk compatibility ok");

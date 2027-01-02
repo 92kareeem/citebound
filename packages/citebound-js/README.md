@@ -72,10 +72,14 @@ text;                        // the checked answer, or a refusal
 providerMetadata?.citebound; // what was kept, repaired or removed
 ```
 
-With `streamText`, the answer arrives in one piece, after the check. Text the
-model writes alongside a call to one of your tools is dropped, and structured
-output is rejected, since neither can be checked as an answer. Reasoning passes
-through unchecked, so do not show it as verified.
+With `streamText`, the answer arrives in one piece, after the check. To show each
+sentence as soon as it has passed, use `verified(passages, { question, bySentence: true })`
+(citebound 0.3.0 and later). If most of the answer turns out to be unsupported, a
+refusal then follows the sentences already shown: see [Streaming](#streaming).
+
+Text the model writes alongside a call to one of your tools is dropped, and
+structured output is rejected, since neither can be checked as an answer.
+Reasoning passes through unchecked, so do not show it as verified.
 
 Or check the text yourself:
 
@@ -174,7 +178,8 @@ stream.verdict; // the same verdict verify() gives
 
 A sentence is held back until its citation arrives, checked, and only then
 released, so a sentence that fails is never shown. It takes the same options as
-`verify`, so its checks are synchronous.
+`verify`. For a check that is asynchronous, such as an LLM judge, use
+`VerifiedStreamAsync` and await each call (citebound 0.3.0 and later).
 
 Whether most of an answer is unsupported is known only at its end. If it is
 then refused, the sentences already shown did each pass, and `finish()` returns
@@ -207,7 +212,8 @@ before turning it on.
 
 - `verify(answer, passages, question?, { citationStyle?, maxStrippedRatio?, minLexicalOverlap?, checks? })` returns a `Verdict`;
   `verifyAsync` takes the same arguments with checks that may be asynchronous
-- `new VerifiedStream(passages, question?, options?)`: `feed(text)`, `finish()`, `verdict`
+- `new VerifiedStream(passages, question?, options?)`: `feed(text)`, `finish()`, `verdict`;
+  `VerifiedStreamAsync` is the same with checks that may be asynchronous
 - `namesInEvidence`, `unseenNames`: the included opt-in check
 - `Verdict`: `ok`, `passed`, `answer`, `claims`, `stripped`, `strippedRatio`, `citedIds`,
   `repairedCitations`, `refusal`, `isRefusal`, `safeText()`, `toDict()`

@@ -22,14 +22,14 @@ async function generate(content: unknown[], options?: VerifiedOptions) {
   });
 }
 
-async function stream(parts: Array<Record<string, unknown>>) {
+async function stream(parts: Array<Record<string, unknown>>, options?: VerifiedOptions) {
   const source = new ReadableStream({
     start(controller) {
       for (const part of parts) controller.enqueue(part);
       controller.close();
     },
   });
-  const result = await verified(PASSAGES).wrapStream({
+  const result = await verified(PASSAGES, options).wrapStream({
     doStream: async () => ({ stream: source, request: 1 }),
   });
   const out: Array<Record<string, any>> = [];
@@ -107,6 +107,69 @@ describe("stream", () => {
 
   it("drops text beside a call to your tool", async () => {
     expect(await stream([...spoken(INVENTED), yourTool, finish])).toEqual([yourTool, finish]);
+  });
+});
+
+describe("stream by sentence", () => {
+  const live = { bySentence: true };
+  const [first, second] = ["Refunds are open for 30 days [1].", " Requests above 500 USD need manager approval [2]."];
+  const deltas = (parts: Array<Record<string, any>>) =>
+    parts.filter((p) => p.type === "text-delta").map((p) => p.delta);
+
+  it("sends each sentence once it passed, and the verdict at the end", async () => {
+    const out = await stream([{ type: "stream-start" }, ...spoken(DRAFT), finish], live);
+    expect(out.map((p) => p.type)).toEqual([
+      "stream-start", "text-start", "text-delta", "text-delta", "text-end", "finish",
+    ]);
+    expect(deltas(out)).toEqual([first, second]);
+    expect(out.at(-1)!.providerMetadata.citebound.answer).toBe(FIXED);
+  });
+
+  it("sends a sentence before the model has finished", async () => {
+    let wrote = 0;
+    const parts = [...spoken(DRAFT), finish];
+    const source = new ReadableStream(
+      { pull: (c) => (wrote < parts.length ? c.enqueue(parts[wrote++]) : c.close()) },
+      { highWaterMark: 0 },
+    );
+    const result = await verified(PASSAGES, live).wrapStream({
+      doStream: async () => ({ stream: source }),
+    });
+    for await (const part of result.stream) if (part.type === "text-delta") break;
+    expect(wrote).toBeLessThan(parts.length - 3);
+  });
+
+  it("refuses after what was shown, or at once if nothing was", async () => {
+    const draft = `${first} They cost 9 EUR [1]. They need 4 forms [2].`;
+    const out = await stream([...spoken(draft), finish], live);
+    const verdict = out.at(-1)!.providerMetadata.citebound;
+    expect(verdict.ok).toBe(false);
+    expect(textOf(out)).toBe(`${first}\n\n${verdict.safe_text}`);
+    expect(textOf(await stream([...spoken(INVENTED), finish], live))).toBe(verdict.safe_text);
+  });
+
+  it("asks an async check once per claim, and shows nothing it rejected", async () => {
+    const asked: string[] = [];
+    const judge = async (claim: string) => {
+      asked.push(claim);
+      return !claim.includes("500");
+    };
+    const out = await stream([...spoken(DRAFT), finish], { ...live, checks: [judge] });
+    expect(deltas(out)).toEqual([first]);
+    expect(asked.filter((c) => c.includes("30"))).toHaveLength(1);
+    expect(out.at(-1)!.providerMetadata.citebound.claims[1].status).toBe("stripped");
+  });
+
+  it("ends the text when a call to your tool or an error follows", async () => {
+    const error = { type: "error", error: "x" };
+    for (const part of [yourTool, error]) {
+      const out = await stream([...spoken(DRAFT), part, ...spoken(DRAFT), finish], live);
+      expect(out.map((p) => p.type)).toEqual([
+        "text-start", "text-delta", "text-end", part.type, "finish",
+      ]);
+      expect(deltas(out)).toEqual([first]);
+      expect(out.at(-1)).toBe(finish);
+    }
   });
 });
 

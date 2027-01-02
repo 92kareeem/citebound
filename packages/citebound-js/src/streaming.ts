@@ -11,15 +11,103 @@
  */
 
 import { CITATION_RE } from "./citations.js";
-import { citedUnits, Gate, refused, type Verdict, type VerifyOptions } from "./grounding.js";
+import {
+  asTags,
+  type Check,
+  type CitedUnit,
+  citedUnits,
+  Gate,
+  type Judged,
+  refused,
+  settle,
+  type Verdict,
+  type VerifyAsyncOptions,
+  type VerifyOptions,
+} from "./grounding.js";
 import type { Passage, PassageInit } from "./passages.js";
 import { S } from "./py.js";
-import { isRefusal } from "./refusal.js";
+import { isRefusal, mayBeRefusal } from "./refusal.js";
 
 const CLOSING_RE = /[\]】］〕]/;
 // After a citation group: what may still be followed by another tag of the
 // same group, then a bracket that may turn out to be that tag.
 const GROUP_MAY_GO_ON_RE = new RegExp(`^[${S}.,;:]*(?:[\\[【［〔][^\\]】］〕]*)?$`, "u");
+
+/** Everything about a stream except who runs the checks. */
+class Draft {
+  readonly gate: Gate;
+  #text = ""; // only what is not checked yet, so a long answer stays cheap
+  #citationPending = false;
+  #mayBeRefusal = true;
+  #hasShown = false;
+  #isFinished = false;
+  #verdict: Verdict | null = null;
+
+  constructor(
+    passages: ReadonlyArray<Passage | PassageInit>,
+    question: string,
+    options: Omit<VerifyOptions, "checks">,
+  ) {
+    this.gate = new Gate(passages, question, options);
+  }
+
+  get verdict(): Verdict {
+    if (this.#verdict === null) throw new Error("the verdict is known only after finish()");
+    return this.#verdict;
+  }
+
+  /** Add a piece. Returns the units whose citations are now complete. */
+  add(piece: string): CitedUnit[] {
+    if (this.#isFinished) throw new Error("feed() was called after finish()");
+    this.#text += piece;
+    // Nothing can be released before a citation closes, so most pieces cost
+    // no more than this.
+    if (!this.#citationPending && !CLOSING_RE.test(piece)) return [];
+    const tagged = this.gate.withTags(this.#text);
+    const afterLastTag = tagged.split(CITATION_RE).at(-1)!;
+    if (this.#mayBeRefusal) {
+      this.#mayBeRefusal = mayBeRefusal(tagged.slice(0, tagged.length - afterLastTag.length));
+      if (this.#mayBeRefusal) return [];
+    }
+    const units: CitedUnit[] = citedUnits(tagged);
+    this.#text = afterLastTag;
+    const last = GROUP_MAY_GO_ON_RE.test(afterLastTag) ? units.pop() : undefined;
+    this.#citationPending = last !== undefined;
+    if (last) this.#text = last[0] + asTags(last[1]) + afterLastTag;
+    return units;
+  }
+
+  /** Nothing more comes. Returns the units left, or null if the model refused. */
+  end(): CitedUnit[] | null {
+    if (this.#isFinished) throw new Error("finish() was called twice");
+    this.#isFinished = true;
+    const tagged = this.gate.withTags(this.#text);
+    return this.#mayBeRefusal && isRefusal(tagged) ? null : citedUnits(tagged);
+  }
+
+  /** The text that may now be shown. */
+  show(judged: readonly Judged[]): string {
+    let out = "";
+    for (const sentence of this.gate.accept(judged)) {
+      out += this.#hasShown ? ` ${sentence}.` : `${sentence}.`;
+      this.#hasShown = true;
+    }
+    return out;
+  }
+
+  /** The last text to show, which is a refusal if the answer failed. */
+  close(judged: readonly Judged[] | null): string {
+    if (judged === null) {
+      this.#verdict = refused();
+      return this.#verdict.safeText();
+    }
+    const hadShown = this.#hasShown;
+    const rest = this.show(judged);
+    this.#verdict = this.gate.verdict();
+    if (this.#verdict.ok) return rest;
+    return (hadShown ? "\n\n" : "") + this.#verdict.safeText();
+  }
+}
 
 /**
  * `verify` for an answer that arrives in pieces.
@@ -33,66 +121,69 @@ const GROUP_MAY_GO_ON_RE = new RegExp(`^[${S}.,;:]*(?:[\\[【［〔][^\\]】］�
  * refused answer, use `verify`, or replace the text with `verdict.safeText()`.
  */
 export class VerifiedStream {
-  readonly #gate: Gate;
-  #draft = "";
-  #unitsChecked = 0;
-  #citationPending = false;
-  #hasShown = false;
-  #verdict: Verdict | null = null;
+  readonly #draft: Draft;
+  readonly #checks: readonly Check[] | undefined;
 
   constructor(
     passages: ReadonlyArray<Passage | PassageInit>,
     question = "",
     options: VerifyOptions = {},
   ) {
-    this.#gate = new Gate(passages, question, options);
+    this.#draft = new Draft(passages, question, options);
+    this.#checks = options.checks;
   }
 
   /** The verdict on the whole answer. Available once `finish` was called. */
   get verdict(): Verdict {
-    if (this.#verdict === null) throw new Error("the verdict is known only after finish()");
-    return this.#verdict;
+    return this.#draft.verdict;
   }
 
   /** Add the next piece of the draft. Returns what may now be shown, often nothing. */
   feed(text: string): string {
-    if (this.#verdict !== null) throw new Error("feed() was called after finish()");
-    this.#draft += text;
-    // Nothing can be released before a citation closes, so most pieces cost
-    // no more than this.
-    if (!this.#citationPending && !CLOSING_RE.test(text)) return "";
-    const tagged = this.#gate.withTags(this.#draft);
-    const afterLastTag = tagged.split(CITATION_RE).at(-1)!;
-    this.#citationPending = GROUP_MAY_GO_ON_RE.test(afterLastTag);
-    return isRefusal(tagged) ? "" : this.#release(tagged, this.#citationPending);
+    return this.#draft.show(this.#draft.gate.judge(this.#draft.add(text), this.#checks));
   }
 
   /** End the draft. Returns the last text to show, which is a refusal if it failed. */
   finish(): string {
-    if (this.#verdict !== null) throw new Error("finish() was called twice");
-    const tagged = this.#gate.withTags(this.#draft);
-    if (isRefusal(tagged)) {
-      this.#verdict = refused();
-      return this.#verdict.safeText();
-    }
-    const hadShown = this.#hasShown;
-    const rest = this.#release(tagged, false);
-    this.#verdict = this.#gate.verdict();
-    if (this.#verdict.ok) return rest;
-    return (hadShown ? "\n\n" : "") + this.#verdict.safeText();
+    const units = this.#draft.end();
+    return this.#draft.close(units && this.#draft.gate.judge(units, this.#checks));
+  }
+}
+
+/**
+ * `VerifiedStream` with checks that may be asynchronous, such as an LLM judge.
+ * Await each call before making the next one.
+ */
+export class VerifiedStreamAsync {
+  readonly #draft: Draft;
+  readonly #checks: VerifyAsyncOptions["checks"];
+
+  constructor(
+    passages: ReadonlyArray<Passage | PassageInit>,
+    question = "",
+    options: VerifyAsyncOptions = {},
+  ) {
+    this.#draft = new Draft(passages, question, options);
+    this.#checks = options.checks;
   }
 
-  #release(tagged: string, holdLast: boolean): string {
-    const units = citedUnits(tagged);
-    const ready = holdLast ? units.length - 1 : units.length;
-    let out = "";
-    for (const [prose, tagIds] of units.slice(this.#unitsChecked, Math.max(ready, 0))) {
-      for (const sentence of this.#gate.add(prose, tagIds)) {
-        out += this.#hasShown ? ` ${sentence}.` : `${sentence}.`;
-        this.#hasShown = true;
-      }
-    }
-    this.#unitsChecked = Math.max(this.#unitsChecked, ready);
-    return out;
+  /** The verdict on the whole answer. Available once `finish` has resolved. */
+  get verdict(): Verdict {
+    return this.#draft.verdict;
+  }
+
+  /** Add the next piece of the draft. Resolves to what may now be shown, often nothing. */
+  async feed(text: string): Promise<string> {
+    return this.#draft.show(await this.#judge(this.#draft.add(text)));
+  }
+
+  /** End the draft. Resolves to the last text to show, which is a refusal if it failed. */
+  async finish(): Promise<string> {
+    const units = this.#draft.end();
+    return this.#draft.close(units && (await this.#judge(units)));
+  }
+
+  #judge(units: readonly CitedUnit[]): Promise<Judged[]> {
+    return settle(this.#checks, (checks) => this.#draft.gate.judge(units, checks));
   }
 }
