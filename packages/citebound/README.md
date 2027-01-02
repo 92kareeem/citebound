@@ -241,6 +241,39 @@ on structured data such as JSON, and it does not suit German, which capitalises
 every noun. `unseen_names(claim, evidence)` lists the names instead, for sending
 those sentences to a reviewer.
 
+### Add a trained detector
+
+For flipped negations and misplaced names or figures, add
+[LettuceDetect UltraBERT](https://huggingface.co/KRLabsOrg/lettucedect-ultrabert-380m)
+(citebound 0.4.0 and later):
+
+```bash
+pip install "citebound[detector]"
+```
+
+```python
+from citebound.detector import lettucedetect
+
+check = lettucedetect()  # load once and reuse; the first call downloads 1.5 GB
+verify(answer, passages, citation_style="numeric", checks=[check])
+```
+
+| Known error added to a real answer | Rules alone | With the detector |
+|---|---:|---:|
+| Figure the source never mentions | 96% | 96% |
+| Unit swapped | 90% | 94% |
+| Figure from elsewhere in the source | 8% | 79% |
+| Negation flipped | 2% | 60% |
+| Name from elsewhere in the source | 0% | 62% |
+
+It is stricter on correct answers too. On 400 of RAGTruth's held-out answers,
+hallucinated ones with a sentence flagged rose from 68% to 89%, and clean ones
+from 24% to 39%. Use it where a missed error costs more than a dropped sentence.
+It took about 0.3 seconds per claim on a small laptop GPU.
+
+Loading it runs the Python code published with the model, pinned to one
+reviewed commit. A plain `pip install citebound` includes none of this.
+
 ## How it fits with other tools
 
 Most hallucination tooling *measures*: it returns a score from a judge model or

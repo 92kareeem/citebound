@@ -6,6 +6,14 @@ All notable changes to `citebound`. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `citebound.detector.lettucedetect()`, installed with
+  `pip install "citebound[detector]"`: LettuceDetect UltraBERT as a check. On
+  the known-errors benchmark it raises flipped negations caught from 2% to 60%
+  and misplaced names from 0% to 62%. It also flags more clean answers, 39%
+  against 24% on a sample of 400, so it is opt-in.
+
 ### Fixed
 
 - The 19 in "COVID-19" is no longer read as a figure. A source that says only
