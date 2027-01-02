@@ -236,7 +236,7 @@
       } else if (msg.type === "result") {
         if (msg.id !== pendingId) return; // stale
         lastVerdict = msg.verdict;
-        render(msg.verdict);
+        render(msg.verdict, msg.quotes);
       } else if (msg.type === "error") {
         if (msg.phase === "init") {
           ready = false;
@@ -329,6 +329,15 @@
     renderCode();
   }
 
+  /** The sentence of the passage behind a claim, highlighted in its surroundings. */
+  function renderQuote(quote) {
+    const box = el("blockquote", "quote");
+    box.append(el("span", "cite", passageLabel(quote.passageId)), " ", quote.before);
+    box.append(el("mark", "", quote.text), quote.after);
+    if (quote.match < 0.5) box.append(el("span", "loose", "loose match"));
+    return box;
+  }
+
   function renderError(message) {
     els.verdict.className = "verdict fail";
     els.verdictLabel.textContent = "Could not verify";
@@ -336,7 +345,7 @@
     els.verdictNote.textContent = message;
   }
 
-  function render(v) {
+  function render(v, quotes = []) {
     const claims = Array.isArray(v.claims) ? v.claims : [];
     const counts = { supported: 0, repaired: 0, stripped: 0 };
     for (const c of claims) if (c.status in counts) counts[c.status] += 1;
@@ -376,7 +385,7 @@
     if (!claims.length) {
       els.claims.append(el("li", "empty", v.is_refusal ? "No claims: the model refused." : "No claims were found."));
     }
-    for (const c of claims) {
+    claims.forEach((c, index) => {
       const li = el("li", "claim " + c.status);
       li.append(el("span", "badge", c.status));
       const body = el("div");
@@ -412,9 +421,10 @@
         );
       }
       body.append(why);
+      for (const quote of quotes[index] || []) body.append(renderQuote(quote));
       li.append(body);
       els.claims.append(li);
-    }
+    });
 
     const safe = typeof v.safe_text === "string" ? v.safe_text : "";
     els.safeText.textContent = safe;

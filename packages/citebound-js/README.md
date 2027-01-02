@@ -187,6 +187,26 @@ the refusal to show after them. If a partial answer must never be seen,
 use `verify` on the whole answer, or replace the shown text with
 `stream.verdict.safeText()`.
 
+## Show the source sentence
+
+`quotes` finds the sentence behind each claim, with its offsets, so you can
+highlight it (citebound 0.3.0 and later):
+
+```ts
+import { quotes } from "citebound";
+
+for (const claim of verdict.claims) {
+  for (const quote of quotes(claim, passages)) {
+    quote.text;             // exactly passage.text.slice(quote.start, quote.end)
+    quote.match;            // 0 to 1: share of the claim's words found in it
+    quote.url;              // opens the source page at this sentence, highlighted
+  }
+}
+```
+
+`url` is set when the passage's `source` is a web address. How often it is the
+sentence an expert would pick is [measured here](../citebound/README.md#show-the-source-sentence).
+
 ## Add your own judge
 
 The built-in checks compare words and figures, not meaning. To cover meaning
@@ -214,6 +234,7 @@ before turning it on.
   `verifyAsync` takes the same arguments with checks that may be asynchronous
 - `new VerifiedStream(passages, question?, options?)`: `feed(text)`, `finish()`, `verdict`;
   `VerifiedStreamAsync` is the same with checks that may be asynchronous
+- `quotes(claim, passages)`: the source sentences behind a claim
 - `namesInEvidence`, `unseenNames`: the included opt-in check
 - `Verdict`: `ok`, `passed`, `answer`, `claims`, `stripped`, `strippedRatio`, `citedIds`,
   `repairedCitations`, `refusal`, `isRefusal`, `safeText()`, `toDict()`

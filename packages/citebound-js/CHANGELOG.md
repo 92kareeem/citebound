@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `quotes(claim, passages)`: the sentence of the source behind a claim, with its
+  offsets, a match score, and a link that opens a web source at that sentence.
 - `bySentence: true` in the AI SDK middleware: `streamText` then delivers each
   sentence as soon as it has passed. Without it, the answer still arrives in
   one piece.

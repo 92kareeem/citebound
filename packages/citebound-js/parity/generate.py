@@ -43,6 +43,7 @@ from citebound import (  # noqa: E402
     units,
 )
 from citebound.passages import Passage, passages_from_texts  # noqa: E402
+from citebound.quoting import quotes  # noqa: E402
 
 GOLDEN = HERE / "golden.jsonl"
 SEED = 20261226
@@ -66,8 +67,10 @@ def verify_record(source: str, answer: str, passages: list[Passage], question: s
     }
     try:
         call_options = {k: _python_value(v) for k, v in options.items()}
-        out: Any = grounding.verify(answer, passages, question, **call_options).to_dict()
-        rec = {"kind": "verify", "source": source, "input": inp, "output": out}
+        verdict = grounding.verify(answer, passages, question, **call_options)
+        rec = {"kind": "verify", "source": source, "input": inp, "output": verdict.to_dict()}
+        if shown := [[dataclasses.asdict(q) for q in quotes(c, passages)] for c in verdict.claims]:
+            rec["quotes"] = shown
     except ValueError as exc:
         rec = {"kind": "verify", "source": source, "input": inp, "error": str(exc)}
     return rec
