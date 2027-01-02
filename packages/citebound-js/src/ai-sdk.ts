@@ -13,12 +13,19 @@
  * the shape of AI SDK 5, 6 and 7 middleware, so this package imports none of them.
  */
 
-import { type VerifyAsyncOptions, type VerdictDict, verifyAsync } from "./grounding.js";
+import { type Verdict, type VerdictDict, verifyAsync, type VerifyAsyncOptions } from "./grounding.js";
 import { Passage, type PassageInit, withIds } from "./passages.js";
+import { VerifiedStreamAsync } from "./streaming.js";
 
 export interface VerifiedOptions extends Omit<VerifyAsyncOptions, "citationStyle"> {
   /** What the user asked. Figures in it may be repeated in the answer. */
   question?: string;
+  /**
+   * Stream each sentence as soon as it has passed, not the whole answer once
+   * checked. An answer that turns out to be mostly unsupported is then refused
+   * after the sentences already shown.
+   */
+  bySentence?: boolean;
 }
 
 /**
@@ -40,15 +47,12 @@ interface Part {
   providerMetadata?: Record<string, unknown>;
 }
 
-interface Checked {
-  text: string;
-  providerMetadata: { citebound: VerdictDict };
-}
-
 const TEXT_STREAM = new Set(["text-start", "text-delta", "text-end"]);
 
 /** The model is waiting for your tool's result, so this is not the answer yet. */
 const callsYourTool = (part: Part): boolean => part.type === "tool-call" && !part.providerExecuted;
+
+const metadata = (verdict: Verdict): { citebound: VerdictDict } => ({ citebound: verdict.toDict() });
 
 /**
  * Middleware that replaces the model's text with `verdict.safeText()`.
@@ -57,24 +61,21 @@ const callsYourTool = (part: Part): boolean => part.type === "tool-call" && !par
  * them as `[1]`, `[2]`. The verdict is in `providerMetadata.citebound`. An
  * answer without citations is refused.
  *
- * A streamed answer arrives in one piece, once checked. Text the model writes
- * alongside a call to one of your tools is dropped, since it cannot be checked
- * as an answer. Reasoning, tool calls and sources pass through unchecked.
+ * A streamed answer arrives in one piece, once checked, unless `bySentence` is
+ * set. Text the model writes alongside a call to one of your tools is dropped,
+ * since it cannot be checked as an answer. (With `bySentence`, sentences that
+ * passed before the call are already shown.) Reasoning, tool calls and sources
+ * pass through unchecked.
  */
 export function verified(
   passages: ReadonlyArray<string | Passage | PassageInit>,
   options: VerifiedOptions = {},
 ): VerifiedMiddleware {
-  const { question = "", ...verifyOptions } = options;
+  const { question = "", bySentence = false, ...given } = options;
+  const verifyOptions = { ...given, citationStyle: "numeric" } as const;
   const evidence = withIds(passages.map((p) => (typeof p === "string" ? { text: p } : p)));
 
-  async function check(draft: string): Promise<Checked> {
-    const verdict = await verifyAsync(draft, evidence, question, {
-      ...verifyOptions,
-      citationStyle: "numeric",
-    });
-    return { text: verdict.safeText(), providerMetadata: { citebound: verdict.toDict() } };
-  }
+  const check = (draft: string) => verifyAsync(draft, evidence, question, verifyOptions);
 
   return {
     specificationVersion: "v4",
@@ -93,39 +94,54 @@ export function verified(
       if (content.some(callsYourTool)) return { ...result, content: rest };
 
       const draft = content.map((part) => (part.type === "text" ? part.text : "")).join("");
-      const { text, providerMetadata } = await check(draft);
+      const verdict = await check(draft);
       return {
         ...result,
-        content: [...rest, { type: "text", text }],
-        providerMetadata: { ...result.providerMetadata, ...providerMetadata },
+        content: [...rest, { type: "text", text: verdict.safeText() }],
+        providerMetadata: { ...result.providerMetadata, ...metadata(verdict) },
       };
     },
 
     async wrapStream({ doStream }) {
       const result = await doStream();
+      const live = bySentence ? new VerifiedStreamAsync(evidence, question, verifyOptions) : null;
+      const id = "citebound";
       let draft = "";
       let isAnswer = true;
+      let isOpen = false;
+      const say = (delta: string, controller: TransformStreamDefaultController<unknown>) => {
+        if (!isOpen) controller.enqueue({ type: "text-start", id });
+        isOpen = true;
+        controller.enqueue({ type: "text-delta", id, delta });
+      };
       const gate = new TransformStream<Part, unknown>({
         async transform(part, controller) {
           if (TEXT_STREAM.has(part.type)) {
-            draft += part.delta ?? "";
+            const delta = part.delta ?? "";
+            draft += delta;
+            const passed = isAnswer && (await live?.feed(delta));
+            if (passed) say(passed, controller);
             return;
           }
           if (callsYourTool(part) || part.type === "error") isAnswer = false;
           if (part.type !== "finish" || !isAnswer) {
+            if (isOpen && !isAnswer) {
+              controller.enqueue({ type: "text-end", id });
+              isOpen = false;
+            }
             controller.enqueue(part);
             return;
           }
           // Only now is the draft complete. A stream that breaks off before
-          // this point never shows any of it.
-          const { text, providerMetadata } = await check(draft);
-          const id = "citebound";
-          controller.enqueue({ type: "text-start", id });
-          controller.enqueue({ type: "text-delta", id, delta: text });
+          // this point never shows anything that was not checked.
+          const last = await live?.finish();
+          const verdict = live ? live.verdict : await check(draft);
+          const text = last ?? verdict.safeText();
+          if (text) say(text, controller);
           controller.enqueue({ type: "text-end", id });
           controller.enqueue({
             ...part,
-            providerMetadata: { ...part.providerMetadata, ...providerMetadata },
+            providerMetadata: { ...part.providerMetadata, ...metadata(verdict) },
           });
         },
       });

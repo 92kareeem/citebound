@@ -76,6 +76,68 @@ def test_streaming_never_shows_a_rejected_draft():
     assert all("90" not in str(c.get("answer", "")) for c in chain.stream("q"))
 
 
+def answers(chunks):
+    return [c["answer"] for c in chunks if c.get("answer")]
+
+
+async def collect(stream):
+    return [chunk async for chunk in stream]
+
+
+@pytest.mark.parametrize("parse", [True, False], ids=["text", "message"])
+def test_by_sentence_shows_each_sentence_once_it_passed(parse):
+    chain = rag_chain(DRAFT, parse=parse) | verified(by_sentence=True)
+    first, second = FIXED.split("1]. ")
+    for chunks in (list(chain.stream("q")), asyncio.run(collect(chain.astream("q")))):
+        assert answers(chunks) == [first + "1].", " " + second]
+        assert [c["context"] for c in chunks if "context" in c] == [DOCS]
+        assert "verdict" in chunks[-1]
+        assert sum(chunks[1:], chunks[0])["verdict"].answer == FIXED
+    assert chain.invoke("q")["answer"] == asyncio.run(chain.ainvoke("q"))["answer"] == FIXED
+
+
+def test_by_sentence_the_first_sentence_is_out_before_the_model_is_done():
+    written = []
+
+    def tokens(_):
+        for word in DRAFT.split(" "):
+            written.append(word)
+            yield word + " "
+
+    chain = RunnablePassthrough.assign(answer=RunnableLambda(tokens)) | verified(by_sentence=True)
+    stream = chain.stream({"input": "q", "context": DOCS})
+    written_by_then = next(len(written) for chunk in stream if "answer" in chunk)
+    assert written_by_then == DRAFT.split(" ").index("Requests") + 1
+
+
+def test_by_sentence_a_refusal_follows_what_was_shown():
+    draft = "Refunds are open for 30 days [1]. They cost 9 EUR [1]. They need 4 forms [2]."
+    chain = rag_chain(draft) | verified(by_sentence=True)
+    whole = chain.invoke("q")
+    chunks = list(chain.stream("q"))
+    shown = "Refunds are open for 30 days [1]."
+    assert "".join(answers(chunks)) == f"{shown}\n\n{whole['answer']}"
+    assert shown not in whole["answer"]
+    assert not chunks[-1]["verdict"].ok
+    assert answers((rag_chain(INVENTED) | verified(by_sentence=True)).stream("q")) == [
+        whole["answer"]
+    ]
+
+
+def test_by_sentence_whatever_order_the_keys_arrive_in():
+    step = verified(by_sentence=True)
+    parts = [{"answer": DRAFT}, {"context": DOCS, "other": 1}, {"input": "q"}]
+    chunks = list(step.transform(iter(parts)))
+    assert "".join(answers(chunks)) == FIXED
+    assert {"other"} <= set().union(*chunks)
+    assert "".join(answers(step.stream({"input": "q", "context": DOCS, "answer": DRAFT}))) == FIXED
+    for missing in ("answer", "context", "input"):
+        with pytest.raises(KeyError, match=missing):
+            list(step.transform(iter([p for p in parts if missing not in p])))
+    with pytest.raises(ValueError, match="'input' changed"):
+        list(step.transform(iter([*parts, {"input": " more"}])))
+
+
 def test_keys_and_options():
     step = verified(question="q", context="docs", answer="out", checks=[lambda *_: False])
     out = step.invoke({"q": "?", "docs": DOCS, "out": DRAFT})

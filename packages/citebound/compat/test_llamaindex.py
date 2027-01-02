@@ -76,6 +76,42 @@ def test_async(streaming):
     assert str(response) == FIXED
 
 
+def test_by_sentence_shows_each_sentence_once_it_passed():
+    checking = verified(engine(DRAFT, streaming=True), by_sentence=True)
+    first, second = FIXED.split("1]. ")
+    response = checking.query("How?")
+    assert [t for t in response.response_gen if t] == [first + "1].", " " + second]
+    assert response.metadata["citebound"]["answer"] == FIXED
+    assert len(response.source_nodes) == 2
+    assert str(checking.query("How?").get_response()) == FIXED
+
+
+def test_by_sentence_async():
+    async def ask():
+        response = await verified(engine(DRAFT, streaming=True), by_sentence=True).aquery("How?")
+        pieces = [t async for t in response.async_response_gen() if t]
+        return pieces, response.metadata["citebound"]
+
+    pieces, verdict = asyncio.run(ask())
+    assert len(pieces) == 2
+    assert "".join(pieces) == verdict["answer"] == FIXED
+
+
+def test_by_sentence_a_refusal_follows_what_was_shown():
+    draft = "Refunds are open for 30 days [1]. They cost 9 EUR [1]. They need 4 forms [2]."
+    response = verified(engine(draft, streaming=True), by_sentence=True).query("q")
+    text = str(response)
+    verdict = response.metadata["citebound"]
+    assert text == f"Refunds are open for 30 days [1].\n\n{verdict['safe_text']}"
+    assert not verdict["ok"]
+
+
+def test_by_sentence_leaves_an_engine_that_does_not_stream_as_it_was():
+    response = verified(engine(DRAFT), by_sentence=True).query("q")
+    assert isinstance(response, Response)
+    assert str(response) == FIXED
+
+
 def test_a_rejected_draft_is_not_returned():
     response = verified(engine("Refunds are open for 90 days [1].")).query("How long?")
     assert "90" not in str(response)

@@ -4,6 +4,20 @@ All notable changes to `citebound`. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `by_sentence=True` in `citebound.langchain.verified()` and
+  `citebound.llamaindex.verified()`: when streaming, each sentence arrives as
+  soon as it has passed. Without it, the answer still arrives in one piece.
+
+### Changed
+
+- `VerifiedStream` no longer rereads what it has already checked, so its cost
+  grows in step with the answer's length. A 70,000-character answer takes
+  0.1 s in all, and took 1.5 s.
+
 ## [0.5.0] - 2027-01-02
 
 ### Added

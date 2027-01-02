@@ -27,6 +27,11 @@ def is_refusal(answer: str) -> bool:
     return bool(_SENTINEL_RE.match(_TAG_RE.sub("", answer)))
 
 
+def may_be_refusal(beginning: str) -> bool:
+    """Can an answer that begins like this, up to a citation, still be the sentinel?"""
+    return len(re.findall(r"\w+", _TAG_RE.sub("", beginning))) < 2
+
+
 class RefusalReason(str, Enum):
     """Why no answer was delivered, as something a UI or a log can act on."""
 

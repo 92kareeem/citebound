@@ -50,7 +50,7 @@ through on the back of surrounding meta-language.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import asdict, dataclass, field
 from enum import Enum
 from typing import Any
@@ -558,10 +558,8 @@ class Gate:
         self._checks = checks
         self._polarity_guard = PolarityGuard()
         self._unit_guard = UnitGuard()
-        self._claims: list[Claim] = []
-        self._kept: list[str] = []
-        self._cited_ids: list[str] = []
-        self._stripped = self._repaired = self._total = 0
+        # Each claim so far, with its re-cited text if it was kept.
+        self._judged: list[tuple[Claim, str | None]] = []
 
     def with_tags(self, answer: str) -> str:
         """The answer with every citation as ``[chunk:<passage id>]``."""
@@ -570,47 +568,34 @@ class Gate:
 
     def add(self, prose: str, tag_ids: Sequence[str]) -> list[str]:
         """Check the sentences before one citation group. Returns the ones kept, re-cited."""
-        before = len(self._kept)
-        self._check(prose, tag_ids)
-        return self._kept[before:]
+        judged = list(self._judge(prose, tag_ids))
+        self._judged += judged
+        return [text for _, text in judged if text is not None]
 
     def verdict(self) -> Verdict:
-        if self._total == 0:
+        claims = tuple(claim for claim, _ in self._judged)
+        if not claims:
             # No citations, or nothing but lead-ins, pleasantries and passage
             # references: no claim was made that anything stands behind. Fail closed.
-            return _failed(tuple(self._claims), 1.0)
-        ratio = self._stripped / self._total
-        ok = bool(self._kept) and ratio <= self._opt.max_stripped_ratio
+            return _failed((), 1.0)
+        kept = [text for _, text in self._judged if text is not None]
+        ratio = (len(claims) - len(kept)) / len(claims)
+        ok = bool(kept) and ratio <= self._opt.max_stripped_ratio
         return Verdict(
             ok=ok,
             # A failed verdict carries no text at all. The surviving sentences are
             # still in ``claims`` for diagnosis, but handing back a partial answer
             # the gate just judged untrustworthy invites a caller to ship it.
-            answer=". ".join(self._kept) + "." if ok else "",
-            claims=tuple(self._claims),
+            answer=". ".join(kept) + "." if ok else "",
+            claims=claims,
             stripped_ratio=ratio,
-            cited_ids=tuple(self._cited_ids),
-            repaired_citations=self._repaired,
+            cited_ids=tuple(dict.fromkeys(i for claim in claims for i in claim.supported_by)),
+            repaired_citations=sum(claim.status is ClaimStatus.REPAIRED for claim in claims),
             refusal=None if ok else RefusalReason.UNVERIFIABLE_ANSWER,
         )
 
-    def _keep(
-        self,
-        text: str,
-        prose: str,
-        status: ClaimStatus,
-        tag_ids: Sequence[str],
-        support: Sequence[Passage],
-    ) -> None:
-        tags = " ".join(f"[chunk:{p.id}]" for p in support)
-        cited = f"{prose} {tags}".rstrip()
-        self._kept.append(tags_to_numeric(cited, self._ids) if self._numeric else cited)
-        self._claims.append(Claim(text, status, tuple(tag_ids), tuple(p.id for p in support)))
-        for p in support:
-            if p.id not in self._cited_ids:
-                self._cited_ids.append(p.id)
-
-    def _check(self, prose: str, tag_ids: Sequence[str]) -> None:
+    def _judge(self, prose: str, tag_ids: Sequence[str]) -> Iterator[tuple[Claim, str | None]]:
+        """Each claim in the sentences, and its re-cited text if it is kept."""
         # Tags naming passages that were never retrieved are fabricated; they
         # cannot support anything, so they simply drop out of the group.
         cited = [self._by_id[i] for i in tag_ids if i in self._by_id]
@@ -622,21 +607,18 @@ class Gate:
             # exactly this sparse and is legitimate evidence commentary.
             candidate = prose.strip(" .,;:\n\t")
             if _is_evidence_commentary(candidate):
-                self._accept_commentary(candidate, tag_ids, cited)
-                return
-            self._total += 1
-            self._stripped += 1  # degenerate: tags with nothing to stand behind
-            self._claims.append(Claim(candidate, ClaimStatus.STRIPPED, tuple(tag_ids), ()))
+                yield self._commentary(candidate, tag_ids, cited)
+            else:  # degenerate: tags with nothing to stand behind
+                yield Claim(candidate, ClaimStatus.STRIPPED, tuple(tag_ids), ()), None
             return
 
         for raw in sentences:
             sentence = _without_chunk_refs(raw)
             if _is_evidence_commentary(sentence):
-                self._accept_commentary(sentence.rstrip(".").strip(), tag_ids, cited)
+                yield self._commentary(sentence.rstrip(".").strip(), tag_ids, cited)
                 continue
             if _asserts_nothing(sentence):
                 continue  # not a claim; counts neither for nor against
-            self._total += 1
             plain = _LIST_MARKER_RE.sub("", sentence)
             terms = _claim_terms(sentence)
             polarity = statement(plain)
@@ -670,30 +652,35 @@ class Gate:
                     terms, numbers, eligible, self._opt, sentence, self._checks
                 )
                 if found is None:
-                    self._stripped += 1
                     known = self._opt.question_numbers | _all_numbers(cited, self._opt)
                     absent = tuple(sorted({n.value for n in missing(numbers, known)}))
-                    self._claims.append(
-                        Claim(sentence, ClaimStatus.STRIPPED, tuple(tag_ids), (), absent)
-                    )
+                    yield Claim(sentence, ClaimStatus.STRIPPED, tuple(tag_ids), (), absent), None
                     continue
                 support = [found]
                 status = ClaimStatus.REPAIRED
-                self._repaired += 1
 
             # In retrieval order, not the order the greedy cover found them,
             # so "[1][2]" never comes out as "[2][1]" for the same evidence.
             support.sort(key=lambda p: self._ids.index(p.id))
-            self._keep(sentence, sentence.rstrip(".").strip(), status, tag_ids, support)
+            claim = Claim(sentence, status, tuple(tag_ids), tuple(p.id for p in support))
+            yield claim, self._cite(sentence.rstrip(".").strip(), claim.supported_by)
 
-    def _accept_commentary(
+    def _commentary(
         self, text: str, tag_ids: Sequence[str], cited: Sequence[Passage]
-    ) -> None:
+    ) -> tuple[Claim, str]:
         # Accepted outright: see _is_evidence_commentary. Kept, with whatever
         # it was originally cited with, never verified against evidence
         # content, since there is none to check it against.
-        self._total += 1
-        self._keep(text, text, ClaimStatus.SUPPORTED, tag_ids, cited)
+        claim = Claim(text, ClaimStatus.SUPPORTED, tuple(tag_ids), tuple(p.id for p in cited))
+        return claim, self._cite(text, claim.supported_by)
+
+    def _cite(self, prose: str, ids: Sequence[str]) -> str:
+        cited = f"{prose} {as_tags(ids)}".rstrip()
+        return tags_to_numeric(cited, self._ids) if self._numeric else cited
+
+
+def as_tags(ids: Sequence[str]) -> str:
+    return " ".join(f"[chunk:{i}]" for i in ids)
 
 
 def refused() -> Verdict:
