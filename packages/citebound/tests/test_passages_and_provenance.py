@@ -19,6 +19,7 @@ from citebound import (
     provenance_hash,
     verify,
 )
+from citebound.passages import _numbered
 
 
 @dataclass
@@ -122,3 +123,10 @@ def test_with_provenance_fills_the_hash_only_when_it_can() -> None:
         expected=p.provenance_hash,
     )
     assert Passage(text="no span").with_provenance().provenance_hash == ""
+
+
+def test_numbered_passages_may_share_an_id() -> None:
+    chunks = [Passage(text="a", id="doc"), Passage(text="b", id="doc")]
+    assert [p.id for p in _numbered(chunks)] == ["p1", "p2"]
+    distinct = [Passage(text="a", id="x"), Passage(text="b")]
+    assert [p.id for p in _numbered(distinct)] == ["x", "p2"]

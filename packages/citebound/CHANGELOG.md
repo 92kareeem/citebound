@@ -4,6 +4,16 @@ All notable changes to `citebound`. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `citebound.langchain.verified()`: a last step for a LangChain chain that
+  replaces the answer with the checked one and adds the verdict.
+- `citebound.llamaindex.verified(engine)`: the same around a LlamaIndex query
+  engine. The "Source 2:" label `CitationQueryEngine` puts in front of each
+  passage is not counted as evidence for the figure 2.
+
 ## [0.4.0] - 2027-01-02
 
 ### Added

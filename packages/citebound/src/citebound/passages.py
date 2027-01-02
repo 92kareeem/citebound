@@ -12,7 +12,7 @@ you. They are duck-typed on purpose, so this package imports nothing.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from .provenance import provenance_hash
@@ -71,6 +71,17 @@ def _with_ids(passages: Iterable[Passage]) -> list[Passage]:
     return out
 
 
+def _numbered(passages: list[Passage]) -> list[Passage]:
+    """Passages to be cited by position, where a repeated id is harmless.
+
+    Retrievers often give every chunk of a document the document's own id.
+    """
+    ids = [p.id for p in passages if p.id]
+    if len(set(ids)) < len(ids):
+        passages = [replace(p, id="") for p in passages]
+    return _with_ids(passages)
+
+
 def passages_from_texts(texts: Sequence[str], ids: Sequence[str] | None = None) -> list[Passage]:
     """Passages from plain strings, for the simplest possible call site."""
     if ids is not None and len(ids) != len(texts):
@@ -93,6 +104,10 @@ def from_langchain(documents: Iterable[Any]) -> list[Passage]:
     ``page``, ``section``, ``start_index`` (what ``add_start_index=True`` on the
     text splitters writes), ``char_start``/``char_end``, ``document_sha256``.
     """
+    return _with_ids(_langchain_passages(documents))
+
+
+def _langchain_passages(documents: Iterable[Any]) -> list[Passage]:
     out: list[Passage] = []
     for d in documents:
         md = _meta(d)
@@ -116,13 +131,17 @@ def from_langchain(documents: Iterable[Any]) -> list[Passage]:
                 metadata=md,
             )
         )
-    return _with_ids(out)
+    return out
 
 
 def from_llamaindex(nodes: Iterable[Any]) -> list[Passage]:
     """Passages from LlamaIndex nodes, or the ``NodeWithScore`` wrappers a
     retriever returns. Uses ``node_id``, ``get_content()``, ``start_char_idx``,
     ``end_char_idx`` and the ``file_name``/``page_label`` metadata keys."""
+    return _with_ids(_llamaindex_passages(nodes))
+
+
+def _llamaindex_passages(nodes: Iterable[Any]) -> list[Passage]:
     out: list[Passage] = []
     for n in nodes:
         node = getattr(n, "node", n)
@@ -145,4 +164,4 @@ def from_llamaindex(nodes: Iterable[Any]) -> list[Passage]:
                 metadata=md,
             )
         )
-    return _with_ids(out)
+    return out
