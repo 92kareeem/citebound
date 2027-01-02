@@ -51,6 +51,34 @@ generated from the reason code. A draft the gate rejected is never returned.
 
 ## With the Vercel AI SDK
 
+As middleware, for AI SDK 5, 6 and 7 (citebound 0.2.0 and later):
+
+```ts
+import { generateText, wrapLanguageModel } from "ai";
+import { REFUSAL_SENTINEL } from "citebound";
+import { verified } from "citebound/ai-sdk";
+
+const passages = chunks.map((c) => c.text);
+
+const { text, providerMetadata } = await generateText({
+  model: wrapLanguageModel({ model, middleware: verified(passages, { question }) }),
+  system:
+    "Answer only from the numbered passages. Cite each sentence as [1], [2]. " +
+    `If they do not answer the question, reply exactly ${REFUSAL_SENTINEL}.`,
+  prompt: `${passages.map((p, i) => `[${i + 1}] ${p}`).join("\n")}\n\nQuestion: ${question}`,
+});
+
+text;                        // the checked answer, or a refusal
+providerMetadata?.citebound; // what was kept, repaired or removed
+```
+
+With `streamText`, the answer arrives in one piece, after the check. Text the
+model writes alongside a call to one of your tools is dropped, and structured
+output is rejected, since neither can be checked as an answer. Reasoning passes
+through unchecked, so do not show it as verified.
+
+Or check the text yourself:
+
 ```ts
 import { generateText } from "ai";
 import { verify, passagesFromTexts, REFUSAL_SENTINEL } from "citebound";

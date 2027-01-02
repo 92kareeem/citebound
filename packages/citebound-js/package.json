@@ -46,6 +46,16 @@
         "default": "./dist/cjs/index.js"
       }
     },
+    "./ai-sdk": {
+      "import": {
+        "types": "./dist/esm/ai-sdk.d.ts",
+        "default": "./dist/esm/ai-sdk.js"
+      },
+      "require": {
+        "types": "./dist/cjs/ai-sdk.d.ts",
+        "default": "./dist/cjs/ai-sdk.js"
+      }
+    },
     "./package.json": "./package.json"
   },
   "bin": {
