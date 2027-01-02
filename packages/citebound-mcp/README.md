@@ -189,9 +189,9 @@ One tool, **`verify_answer`**:
 
 It returns structured JSON: `ok`, `safe_text` (what to show), `summary` (one
 line telling the model what happened and what to do), `claims` (each sentence
-with `supported` / `repaired` / `stripped`, what it cited, what supports it, and
-any figures no passage contains), `repaired_citations`, `stripped_ratio`,
-`refusal`.
+with `supported` / `repaired` / `stripped`, what it cited, what supports it, any
+figures no passage contains, and `quotes`: the source sentences closest to it,
+with a link for web sources), `repaired_citations`, `stripped_ratio`, `refusal`.
 
 ```json
 {
@@ -199,9 +199,11 @@ any figures no passage contains), `repaired_citations`, `stripped_ratio`,
   "summary": "Verified: 2 of 3 claims supported. 1 citation(s) re-pointed to the right passage. 1 unsupported claim(s) removed. Show the user safe_text.",
   "safe_text": "Customers can get a refund within 30 days [1]. Requests above 500 USD need manager approval [2].",
   "claims": [
-    {"text": "Customers can get a refund within 30 days", "status": "supported", "cited": ["p1"], "supported_by": ["p1"], "unsupported_numbers": []},
-    {"text": "Requests above 500 USD need manager approval", "status": "repaired", "cited": ["p1"], "supported_by": ["p2"], "unsupported_numbers": []},
-    {"text": "Refunds are processed in 2 business days", "status": "stripped", "cited": ["p2"], "supported_by": [], "unsupported_numbers": ["2"]}
+    {"text": "Customers can get a refund within 30 days", "status": "supported", "cited": ["p1"], "supported_by": ["p1"], "unsupported_numbers": [],
+     "quotes": [{"passage_id": "p1", "text": "Customers may request a refund within 30 days of purchase.", "url": ""}]},
+    {"text": "Requests above 500 USD need manager approval", "status": "repaired", "cited": ["p1"], "supported_by": ["p2"], "unsupported_numbers": [],
+     "quotes": [{"passage_id": "p2", "text": "Refund requests above 500 USD require manager approval.", "url": ""}]},
+    {"text": "Refunds are processed in 2 business days", "status": "stripped", "cited": ["p2"], "supported_by": [], "unsupported_numbers": ["2"], "quotes": []}
   ],
   "repaired_citations": 1,
   "stripped_ratio": 0.333,

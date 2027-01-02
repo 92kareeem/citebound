@@ -6,6 +6,12 @@ All notable changes to `citebound-mcp`. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Each claim in the result has `quotes`: the sentences of its source that come
+  closest to it, with a link that opens a web source at that sentence. Needs
+  `citebound` 0.6.0.
+
 ## [0.2.1] - 2027-01-01
 
 The server is unchanged.

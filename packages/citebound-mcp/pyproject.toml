@@ -48,7 +48,7 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "citebound>=0.2.0",
+    "citebound>=0.6.0",
     "mcp>=2.3,<3",
     "typing-extensions>=4.6",
 ]

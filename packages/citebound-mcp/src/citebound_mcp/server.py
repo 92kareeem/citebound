@@ -15,6 +15,7 @@ from citebound import (
     Passage,
     Verdict,
     passages_from_texts,
+    quotes,
     verify,
 )
 from citebound import (
@@ -52,12 +53,19 @@ class PassageInput(TypedDict, total=False):
     page: int
 
 
+class QuoteOutput(TypedDict):
+    passage_id: str
+    text: str
+    url: str
+
+
 class ClaimOutput(TypedDict):
     text: str
     status: Literal["supported", "repaired", "stripped"]
     cited: list[str]
     supported_by: list[str]
     unsupported_numbers: list[str]
+    quotes: list[QuoteOutput]
 
 
 class VerdictOutput(TypedDict):
@@ -133,7 +141,9 @@ def summarize(v: Verdict, citation_style: str, max_stripped_ratio: float) -> str
     )
 
 
-def verdict_output(v: Verdict, citation_style: str, max_stripped_ratio: float) -> VerdictOutput:
+def verdict_output(
+    v: Verdict, passages: list[Passage], citation_style: str, max_stripped_ratio: float
+) -> VerdictOutput:
     d = v.to_dict()
     return {
         "ok": bool(d["ok"]),
@@ -150,8 +160,12 @@ def verdict_output(v: Verdict, citation_style: str, max_stripped_ratio: float) -
                 "cited": list(c["cited"]),
                 "supported_by": list(c["supported_by"]),
                 "unsupported_numbers": list(c["unsupported_numbers"]),
+                "quotes": [
+                    {"passage_id": q.passage_id, "text": q.text, "url": q.url}
+                    for q in quotes(claim, passages)
+                ],
             }
-            for c in d["claims"]
+            for c, claim in zip(d["claims"], v.claims, strict=True)
         ],
         "stripped_ratio": float(d["stripped_ratio"]),
         "repaired_citations": int(d["repaired_citations"]),
@@ -196,23 +210,26 @@ def build_server() -> MCPServer:
         (1-based positions); with "tag" it cites [chunk:<id>]. `question` lets
         figures the user typed pass without being counted as fabrications.
         Deterministic: no model, no network. Returns the verdict with
-        per-claim detail, a one-line `summary`, and `safe_text` to show.
+        per-claim detail, a one-line `summary`, and `safe_text` to show. Each
+        kept claim has `quotes`: the sentences of its source that come closest
+        to it, with a `url` that opens a web source at that sentence.
         """
         if not answer.strip():
             raise ToolError("answer must not be empty")
         if not 0.0 <= max_stripped_ratio <= 1.0:
             raise ToolError("max_stripped_ratio must be between 0 and 1")
+        sources = _to_passages(passages)
         try:
             v = verify(
                 answer,
-                _to_passages(passages),
+                sources,
                 question or "",
                 citation_style=citation_style,
                 max_stripped_ratio=max_stripped_ratio,
             )
         except ValueError as exc:  # e.g. two passages with the same id
             raise ToolError(str(exc)) from exc
-        return verdict_output(v, citation_style, max_stripped_ratio)
+        return verdict_output(v, sources, citation_style, max_stripped_ratio)
 
     @server.prompt(title="Draft an answer that verify_answer can check")
     def cite_for_verification(citation_style: Literal["numeric", "tag"] = "numeric") -> str:
