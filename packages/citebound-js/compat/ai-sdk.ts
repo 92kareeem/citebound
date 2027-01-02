@@ -1,7 +1,7 @@
 /**
  * `citebound/ai-sdk` in a real Vercel AI SDK, as a user would install both.
  *
- *     npm install ai@7 zod typescript <citebound tarball>
+ *     npm install ai@7 zod typescript @types/node <citebound tarball>
  *     tsc --noEmit ... && node compat/ai-sdk.ts      # AI SDK 5, 6 and 7 in CI
  *
  * Type-checking it shows the middleware is assignable to the SDK's own type.
