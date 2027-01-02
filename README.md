@@ -314,7 +314,13 @@ gemini mcp add citebound uvx citebound-mcp                   # Gemini CLI
 | VS Code (Copilot agent mode) | `.vscode/mcp.json`, using the key `servers` instead of `mcpServers` |
 | Cline, Roo Code, LM Studio, Zed, Goose, Continue, JetBrains AI | Same `command` and `args` in each client's MCP settings |
 
-**Over HTTP** (Docker, shared dev boxes, remote agents):
+**With Docker** (no Python needed), as the client's command:
+
+```bash
+docker run -i --rm --network none ghcr.io/92kareeem/citebound-mcp
+```
+
+**Over HTTP** (shared dev boxes, remote agents):
 
 ```bash
 uvx citebound-mcp --transport streamable-http --host 0.0.0.0 --port 8765   # → http://<host>:8765/mcp
@@ -328,7 +334,7 @@ uvx citebound-mcp --transport streamable-http --host 0.0.0.0 --port 8765   # →
 - the `cite_for_verification` prompt, which tells the model how to draft checkable answers;
 - the `citebound://about` resource.
 
-Listed in the **[official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.92kareeem/citebound)** as `io.github.92kareeem/citebound`.
+Listed in the **[official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.92kareeem/citebound)** as `io.github.92kareeem/citebound`, and on **[Glama](https://glama.ai/mcp/servers/92kareeem/citebound)**.
 
 ---
 
