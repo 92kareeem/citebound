@@ -14,6 +14,12 @@ All notable changes to `citebound`. The format follows
   and misplaced names from 0% to 62%. It also flags more clean answers, 39%
   against 24% on a sample of 400, so it is opt-in.
 
+### Fixed
+
+- The 19 in "COVID-19" is no longer read as a figure. A source that says only
+  "COVID" now supports a sentence that says "COVID-19", and a source that
+  mentions COVID-19 no longer supports "19 cases".
+
 ## [0.3.0] - 2026-12-31
 
 ### Added

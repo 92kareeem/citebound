@@ -20,6 +20,10 @@ _DIGITS = re.compile(r"\d[\d,]*(?:\.\d+)?")
 # fraction is dropped, and only where nothing else is attached to it.
 _ZERO_FRACTION = re.compile(r"\.0+$")
 _ATTACHED = re.compile(r"\.\d")
+# The 19 in "COVID-19" is part of a name: evidence that says "COVID" supports
+# it, and evidence that says "COVID-19" states no 19 of anything.
+_COVID_19 = re.compile(r"[Cc][Oo][Vv][Ii][Dd]-19(?![0-9]|[.,][0-9])")
+_COVID = len("COVID-")
 
 _TO_NINETEEN = (
     "zero one two three four five six seven eight nine ten eleven twelve thirteen "
@@ -64,6 +68,8 @@ class Need(NamedTuple):
 def scan(text: str) -> Iterator[Figure]:
     """Every figure in ``text``, digits first and then the spelled-out ones."""
     for match in _DIGITS.finditer(text):
+        if _COVID_19.match(text, max(0, match.start() - _COVID)):
+            continue
         value = match.group().replace(",", "")
         before = text[max(0, match.start() - 1) : match.start()]
         if before != "." and not _ATTACHED.match(text, match.end()):

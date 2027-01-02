@@ -6,6 +6,15 @@ All notable changes to `citebound-mcp`. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2027-01-01
+
+The server is unchanged.
+
+### Added
+
+- Docker image `ghcr.io/92kareeem/citebound-mcp`, for amd64 and arm64. It runs
+  as a non-root user and needs no network.
+
 ## [0.2.0] - 2026-11-22
 
 ### Changed
