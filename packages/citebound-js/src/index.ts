@@ -46,4 +46,4 @@ export {
 export { checkProvenance, documentSha256, HASH_RECIPE, provenanceHash } from "./provenance.js";
 export { isRefusal, REFUSAL_SENTINEL, RefusalReason, refusalText } from "./refusal.js";
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.1.1";
