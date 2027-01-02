@@ -163,6 +163,14 @@ v = verify(answer, from_langchain(docs), question, citation_style="numeric")
 print(v.safe_text())
 ```
 
+Or as the last step of a chain that returns `input`, `context` and `answer` (0.5.0 and later), so nothing unchecked comes out:
+
+```python
+from citebound.langchain import verified
+
+rag = rag_chain | verified()                      # replaces "answer", adds "verdict"
+```
+
 ### LlamaIndex
 
 ```python
@@ -171,6 +179,24 @@ from citebound import verify, from_llamaindex
 nodes = retriever.retrieve(question)              # list[NodeWithScore]
 v = verify(llm_answer, from_llamaindex(nodes), question, citation_style="numeric")
 ```
+
+Or around a whole query engine (0.5.0 and later):
+
+```python
+from citebound.llamaindex import verified
+
+engine = verified(CitationQueryEngine.from_args(index))
+```
+
+### Vercel AI SDK
+
+```ts
+import { verified } from "citebound/ai-sdk";      // npm, 0.2.0 and later
+
+const model = wrapLanguageModel({ model: anyModel, middleware: verified(passages, { question }) });
+```
+
+Full examples: [Python](packages/citebound#inside-langchain-and-llamaindex), [JavaScript](packages/citebound-js#with-the-vercel-ai-sdk).
 
 The adapters are duck-typed: Citebound imports **neither** library, so it never pins your LangChain or LlamaIndex version.
 

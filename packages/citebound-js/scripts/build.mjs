@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const tsc = createRequire(import.meta.url).resolve("typescript/bin/tsc");
-const common = ["src/index.ts", "src/bin.ts", "--declaration", "--strict", "--target", "ES2022",
+const common = ["src/index.ts", "src/ai-sdk.ts", "src/bin.ts", "--declaration", "--strict", "--target", "ES2022",
   "--lib", "ES2022", "--types", "node", "--skipLibCheck", "--noUncheckedIndexedAccess"];
 
 rmSync(join(root, "dist"), { recursive: true, force: true });

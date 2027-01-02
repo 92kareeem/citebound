@@ -164,6 +164,47 @@ The adapters are duck-typed: this package imports neither library. A `Passage`
 needs only `text`; `section` (a heading path such as `Item 7.2 > Refunds`) is
 counted as evidence, and `source`/`page` ride along into the verdict for display.
 
+## Inside LangChain and LlamaIndex
+
+One step at the end of a chain, or one call around a query engine, and only
+checked answers come out (citebound 0.5.0 and later):
+
+```python
+from langchain_core.runnables import RunnablePassthrough
+from citebound.langchain import verified
+
+def numbered(inputs):
+    return "\n\n".join(f"[{i}] {d.page_content}" for i, d in enumerate(inputs["context"], 1))
+
+answer = RunnablePassthrough.assign(context=numbered) | prompt | llm
+rag = (
+    {"input": RunnablePassthrough(), "context": retriever}
+    | RunnablePassthrough.assign(answer=answer)
+    | verified()
+)
+
+rag.invoke(question)["answer"]   # the checked answer, or a refusal
+rag.invoke(question)["verdict"]  # what was kept, repaired or removed
+```
+
+```python
+from llama_index.core.query_engine import CitationQueryEngine
+from citebound.llamaindex import verified
+
+engine = verified(CitationQueryEngine.from_args(index))
+response = engine.query(question)  # the checked answer, or a refusal
+response.metadata["citebound"]     # what was kept, repaired or removed
+```
+
+The model must cite passages by number, which LlamaIndex's `CitationQueryEngine`
+asks for and your LangChain prompt has to. An answer without citations is
+refused. When streaming, the answer arrives in one piece, after the check; a
+chain's own event stream (`astream_events`) still shows the unchecked draft.
+
+Neither library is installed for you. Both add-ons are tested nightly against
+the latest release, and against `langchain-core` 0.3.0 and `llama-index-core`
+0.12.0.
+
 ## Provenance a reader can check
 
 Give a passage its span and the source file's checksum, and it gets a hash
@@ -320,7 +361,8 @@ the question are allowed, because restating them is not fabrication.
 ### Does it work with LangChain, LlamaIndex or the OpenAI SDK?
 
 Yes. `from_langchain(docs)` and `from_llamaindex(nodes)` turn retriever output
-into passages, without importing either library. With a raw SDK, pass the
+into passages, without importing either library. To check every answer a chain or
+query engine gives, see [Inside LangChain and LlamaIndex](#inside-langchain-and-llamaindex). With a raw SDK, pass the
 passage strings to `passages_from_texts` and the completion text to `verify`.
 Nothing changes in your prompt if it already asks for `[1]`-style citations.
 
