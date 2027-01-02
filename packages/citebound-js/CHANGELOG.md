@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
+
+Verdicts match the Python library `citebound` 0.6.0.
 
 - `quotes(claim, passages)`: the sentence of the source behind a claim, with its
   offsets, a match score, and a link that opens a web source at that sentence.
