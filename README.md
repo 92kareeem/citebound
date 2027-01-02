@@ -1,5 +1,10 @@
 <div align="center">
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/citebound-mark-dark.svg">
+  <img src="docs/assets/citebound-mark-light.svg" width="112" height="112" alt="Citebound logo: a citation bracket that folds into a tick">
+</picture>
+
 # Citebound
 
 ### Stop RAG hallucinations. Verify every citation and every number in an LLM answer before your users see it.
