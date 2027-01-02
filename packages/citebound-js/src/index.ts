@@ -48,4 +48,4 @@ export { type Quote, quotes } from "./quoting.js";
 export { isRefusal, REFUSAL_SENTINEL, RefusalReason, refusalText } from "./refusal.js";
 export { VerifiedStream, VerifiedStreamAsync } from "./streaming.js";
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.3.0";

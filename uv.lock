@@ -211,7 +211,7 @@ wheels = [
 
 [[package]]
 name = "citebound"
-version = "0.5.0"
+version = "0.6.0"
 source = { editable = "packages/citebound" }
 
 [package.optional-dependencies]

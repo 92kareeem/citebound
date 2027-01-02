@@ -27,7 +27,7 @@ from .quoting import Quote, quotes
 from .refusal import REFUSAL_SENTINEL, RefusalReason, is_refusal, refusal_text
 from .streaming import VerifiedStream
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 
 __all__ = [
     "HASH_RECIPE",
