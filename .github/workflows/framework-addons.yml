@@ -1,0 +1,72 @@
+name: framework add-ons
+
+# `citebound.langchain`, `citebound.llamaindex` and `citebound/ai-sdk` run
+# inside the real frameworks: the latest release, and the oldest version or
+# majors they support. The packages' own tests install no framework. Nightly,
+# so a breaking framework release fails here and not in a user's project.
+
+on:
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "packages/citebound/src/**"
+      - "packages/citebound/compat/**"
+      - "packages/citebound-js/src/**"
+      - "packages/citebound-js/compat/**"
+      - "packages/citebound-js/package.json"
+      - "packages/citebound-js/scripts/**"
+      - ".github/workflows/framework-addons.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: ${{ matrix.package }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { package: "langchain-core", test: test_langchain.py }
+          - { package: "langchain-core==0.3.0", test: test_langchain.py }
+          - { package: "llama-index-core", test: test_llamaindex.py }
+          - { package: "llama-index-core==0.12.0", test: test_llamaindex.py }
+    defaults:
+      run:
+        working-directory: packages/citebound
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install . pytest "${{ matrix.package }}"
+      - run: pytest -q compat/${{ matrix.test }}
+
+  ai-sdk:
+    name: Vercel AI SDK ${{ matrix.major }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        major: ["5", "6", "7"]
+    defaults:
+      run:
+        working-directory: packages/citebound-js
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24" # runs the TypeScript check directly
+      - run: npm ci && npm run build && npm pack --pack-destination /tmp
+      - name: Install both as a user would, type-check and run
+        run: |
+          mkdir /tmp/app && cp compat/ai-sdk.ts /tmp/app/ && cd /tmp/app
+          npm init -y > /dev/null && npm pkg set type=module
+          npm install "ai@${{ matrix.major }}" zod typescript@5.9 /tmp/citebound-*.tgz
+          npx tsc --noEmit --strict --skipLibCheck --target es2022 \
+            --lib es2022,dom,dom.iterable,dom.asynciterable \
+            --module nodenext --moduleResolution nodenext ai-sdk.ts
+          node ai-sdk.ts
