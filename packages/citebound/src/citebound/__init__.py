@@ -26,7 +26,7 @@ from .provenance import HASH_RECIPE, check_provenance, document_sha256, provenan
 from .refusal import REFUSAL_SENTINEL, RefusalReason, is_refusal, refusal_text
 from .streaming import VerifiedStream
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 __all__ = [
     "HASH_RECIPE",

@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
+
+Verdicts match the Python library `citebound` 0.5.0.
 
 - `citebound/ai-sdk`: `verified(passages)`, middleware for the Vercel AI SDK 5,
   6 and 7. `generateText` and `streamText` then return the checked answer.

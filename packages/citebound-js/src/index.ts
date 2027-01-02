@@ -47,4 +47,4 @@ export { checkProvenance, documentSha256, HASH_RECIPE, provenanceHash } from "./
 export { isRefusal, REFUSAL_SENTINEL, RefusalReason, refusalText } from "./refusal.js";
 export { VerifiedStream } from "./streaming.js";
 
-export const VERSION = "0.1.1";
+export const VERSION = "0.2.0";
