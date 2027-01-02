@@ -85,6 +85,7 @@ jobs:
           version = re.search(r'^version = "([^"]+)"', pathlib.Path("pyproject.toml").read_text(), re.M).group(1)
           assert sj["version"] == version == sj["packages"][0]["version"], (sj["version"], version)
           assert sj["packages"][0]["identifier"] == "citebound-mcp"
+          assert sj["packages"][1]["identifier"] == f"ghcr.io/92kareeem/citebound-mcp:{version}"
           marker = f"mcp-name: {sj['name']}"
           assert marker in pathlib.Path("README.md").read_text(), f"README lacks '{marker}'"
           print("server.json consistent:", sj["name"], version)
@@ -188,7 +189,8 @@ jobs:
 
   registry:
     name: List in the MCP registry
-    needs: publish
+    # The registry checks that the package and the image both exist.
+    needs: [publish, publish-image]
     runs-on: ubuntu-latest
     permissions:
       id-token: write

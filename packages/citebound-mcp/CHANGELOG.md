@@ -4,7 +4,14 @@ All notable changes to `citebound-mcp`. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.0] - 2027-01-02
+
+### Added
+
+- Each claim in the result has `quotes`: the sentences of its source that come
+  closest to it, with a link that opens a web source at that sentence. Needs
+  `citebound` 0.6.0.
+- The MCP registry entry lists the Docker image beside the PyPI package.
 
 ## [0.2.1] - 2027-01-01
 

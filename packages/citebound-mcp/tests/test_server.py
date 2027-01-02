@@ -110,6 +110,20 @@ def test_verify_repairs_and_strips() -> None:
     assert json.loads(r.content[0].text) == out  # type: ignore[union-attr]
 
 
+def test_each_kept_claim_quotes_its_source_sentence() -> None:
+    async def go(c: Client) -> CallToolResult:
+        text = "Gift cards are excluded. " + PASSAGES[0]
+        source = "https://example.com/policy"
+        return await call(c, answer=ANSWER, passages=[{"text": text, "source": source}])
+
+    out = run(go).structured_content
+    assert out is not None
+    quoted = [claim["quotes"] for claim in out["claims"]]
+    assert [q["text"] for q in quoted[0]] == [PASSAGES[0]]
+    assert quoted[0][0]["url"].startswith("https://example.com/policy#:~:text=Customers%20may")
+    assert quoted[1:] == [[], []]
+
+
 def test_refusal_names_the_fabricated_figures_and_hides_the_draft() -> None:
     async def go(c: Client) -> CallToolResult:
         return await call(
