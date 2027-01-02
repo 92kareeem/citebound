@@ -198,8 +198,21 @@ response.metadata["citebound"]     # what was kept, repaired or removed
 
 The model must cite passages by number, which LlamaIndex's `CitationQueryEngine`
 asks for and your LangChain prompt has to. An answer without citations is
-refused. When streaming, the answer arrives in one piece, after the check; a
-chain's own event stream (`astream_events`) still shows the unchecked draft.
+refused. A chain's own event stream (`astream_events`) still shows the unchecked
+draft.
+
+When streaming, the answer arrives in one piece, after the check. To show each
+sentence as soon as it has passed (citebound 0.6.0 and later):
+
+```python
+rag = ... | verified(by_sentence=True)            # then rag.stream(question)
+
+engine = verified(CitationQueryEngine.from_args(index, streaming=True), by_sentence=True)
+```
+
+The verdict comes with the last piece. If most of the answer turns out to be
+unsupported, a refusal follows the sentences already shown: see
+[Streaming](#streaming).
 
 Neither library is installed for you. Both add-ons are tested nightly against
 the latest release, and against `langchain-core` 0.3.0 and `llama-index-core`

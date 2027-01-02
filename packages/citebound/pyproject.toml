@@ -98,8 +98,8 @@ ignore_missing_imports = true
 follow_imports = "skip"
 
 [[tool.mypy.overrides]]
-# Its base class comes from a library that is not installed here.
-module = "citebound.llamaindex"
+# Their base classes come from libraries that are not installed here.
+module = ["citebound.langchain", "citebound.llamaindex"]
 disallow_subclassing_any = false
 
 [tool.pytest.ini_options]

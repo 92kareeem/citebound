@@ -22,11 +22,12 @@ from .grounding import (
     Check,
     Gate,
     Verdict,
+    as_tags,
     cited_units,
     refused,
 )
 from .passages import Passage
-from .refusal import is_refusal
+from .refusal import is_refusal, may_be_refusal
 
 _CLOSING = frozenset("]】］〕")
 # After a citation group: what may still be followed by another tag of the
@@ -65,9 +66,9 @@ class VerifiedStream:
             min_lexical_overlap=min_lexical_overlap,
             checks=checks,
         )
-        self._draft = ""
-        self._units_checked = 0
+        self._draft = ""  # only what is not checked yet, so a long answer stays cheap
         self._citation_pending = False
+        self._may_be_refusal = True
         self._has_shown = False
         self._verdict: Verdict | None = None
 
@@ -89,31 +90,37 @@ class VerifiedStream:
             return ""
         tagged = self._gate.with_tags(self._draft)
         after_last_tag = CITATION_RE.split(tagged)[-1]
-        self._citation_pending = _GROUP_MAY_GO_ON_RE.fullmatch(after_last_tag) is not None
-        return "" if is_refusal(tagged) else self._release(tagged, hold_last=self._citation_pending)
+        if self._may_be_refusal:
+            self._may_be_refusal = may_be_refusal(tagged.removesuffix(after_last_tag))
+            if self._may_be_refusal:
+                return ""
+        units = cited_units(tagged)
+        self._citation_pending = bool(units and _GROUP_MAY_GO_ON_RE.fullmatch(after_last_tag))
+        self._draft = after_last_tag
+        if self._citation_pending:
+            prose, tag_ids = units.pop()
+            self._draft = prose + as_tags(tag_ids) + after_last_tag
+        return self._release(units)
 
     def finish(self) -> str:
         """End the draft. Returns the last text to show, which is a refusal if it failed."""
         if self._verdict is not None:
             raise RuntimeError("finish() was called twice")
         tagged = self._gate.with_tags(self._draft)
-        if is_refusal(tagged):
+        if self._may_be_refusal and is_refusal(tagged):
             self._verdict = refused()
             return self._verdict.safe_text()
         had_shown = self._has_shown
-        rest = self._release(tagged, hold_last=False)
+        rest = self._release(cited_units(tagged))
         self._verdict = self._gate.verdict()
         if self._verdict.ok:
             return rest
         return ("\n\n" if had_shown else "") + self._verdict.safe_text()
 
-    def _release(self, tagged: str, *, hold_last: bool) -> str:
-        units = cited_units(tagged)
-        ready = len(units) - 1 if hold_last else len(units)
+    def _release(self, units: Sequence[tuple[str, Sequence[str]]]) -> str:
         out = ""
-        for prose, tag_ids in units[self._units_checked : ready]:
+        for prose, tag_ids in units:
             for sentence in self._gate.add(prose, tag_ids):
                 out += f" {sentence}." if self._has_shown else f"{sentence}."
                 self._has_shown = True
-        self._units_checked = max(self._units_checked, ready)
         return out
