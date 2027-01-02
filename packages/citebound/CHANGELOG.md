@@ -13,6 +13,9 @@ All notable changes to `citebound`. The format follows
 - `citebound.llamaindex.verified(engine)`: the same around a LlamaIndex query
   engine. The "Source 2:" label `CitationQueryEngine` puts in front of each
   passage is not counted as evidence for the figure 2.
+- `VerifiedStream`: check an answer while the model is still writing it. Each
+  sentence is released once its citation has arrived and it passed, and the
+  verdict is the one `verify` gives for the whole answer.
 
 ## [0.4.0] - 2027-01-02
 

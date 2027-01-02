@@ -205,6 +205,31 @@ Neither library is installed for you. Both add-ons are tested nightly against
 the latest release, and against `langchain-core` 0.3.0 and `llama-index-core`
 0.12.0.
 
+## Streaming
+
+Check an answer while the model is still writing it (citebound 0.5.0 and later):
+
+```python
+from citebound import VerifiedStream
+
+stream = VerifiedStream(passages, question, citation_style="numeric")
+for token in llm_tokens:
+    show(stream.feed(token))  # "" until a sentence has passed
+show(stream.finish())
+
+stream.verdict                # the same verdict verify() gives
+```
+
+A sentence is held back until its citation arrives, checked, and only then
+released, so a sentence that fails is never shown. It takes the same options as
+`verify`, and both run the same code.
+
+Whether most of an answer is unsupported is known only at its end. If it is
+then refused, the sentences already shown did each pass, and `finish()` returns
+the refusal to show after them. If a partial answer must never be seen,
+use `verify` on the whole answer, or replace the shown text with
+`stream.verdict.safe_text()`.
+
 ## Provenance a reader can check
 
 Give a passage its span and the source file's checksum, and it gets a hash
@@ -241,7 +266,7 @@ verify(answer, passages, question="", *, citation_style="tag",
 `supported_by`, `unsupported_numbers`), `stripped_ratio`, `cited_ids`,
 `repaired_citations`, `refusal`, `is_refusal`, `passed`, `stripped`, `safe_text()`.
 
-Also exported: `Passage`, `passages_from_texts`, `from_langchain`,
+Also exported: `VerifiedStream`, `Passage`, `passages_from_texts`, `from_langchain`,
 `from_llamaindex`, `provenance_hash`, `check_provenance`, `document_sha256`,
 `normalize_citations`, `strip_citations`, `RefusalReason`, `refusal_text`,
 `is_refusal`, `names_in_evidence`, `unseen_names`.

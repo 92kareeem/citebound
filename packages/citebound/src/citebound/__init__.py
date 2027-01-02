@@ -24,6 +24,7 @@ from .names import names_in_evidence, unseen_names
 from .passages import Passage, from_langchain, from_llamaindex, passages_from_texts
 from .provenance import HASH_RECIPE, check_provenance, document_sha256, provenance_hash
 from .refusal import REFUSAL_SENTINEL, RefusalReason, is_refusal, refusal_text
+from .streaming import VerifiedStream
 
 __version__ = "0.4.0"
 
@@ -39,6 +40,7 @@ __all__ = [
     "Passage",
     "RefusalReason",
     "Verdict",
+    "VerifiedStream",
     "__version__",
     "check_provenance",
     "document_sha256",
