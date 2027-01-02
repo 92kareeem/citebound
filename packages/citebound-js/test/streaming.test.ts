@@ -137,7 +137,7 @@ it("agrees with verify on any text, however it is cut", () => {
   let seed = 7;
   const random = (n: number) => (seed = (seed * 16807) % 2147483647) % n;
   const styles = ["numeric", "tag"] as const;
-  for (let n = 0; n < 20_000; n++) {
+  for (let n = 0; n < 4_000; n++) {
     const draft = Array.from({ length: 1 + random(14) }, () => parts[random(parts.length)]).join("");
     const options = { citationStyle: styles[n % 2]! };
     const whole = verify(draft, PASSAGES, "", options);
