@@ -30,7 +30,7 @@ JS_PACKAGE = ROOT / "packages" / "citebound-js"
 NODE_ONLY = {"cli.js", "bin.js"}
 HERE = Path(__file__).resolve().parent
 DIST = HERE / "dist"
-STATIC = ("index.html", "style.css", "app.js", "worker.js", "og.png")
+STATIC = ("index.html", "style.css", "app.js", "worker.js", "icon.svg", "og.png")
 SITE = "https://92kareeem.github.io/citebound/"
 # No robots.txt: crawlers only read it at the domain root, which a project
 # site under /citebound/ does not own. The sitemap is submitted directly.
